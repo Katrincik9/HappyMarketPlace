@@ -1,4 +1,4 @@
-// import { useState } from 'react';
+import { useId, useState } from 'react';
 import AddShoppingCartIcon from '@mui/icons-material/AddShoppingCart';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -8,15 +8,15 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import CardMedia from '@mui/material/CardMedia';
 import IconButton from '@mui/material/IconButton';
-// import Dialog from '@mui/material/Dialog';
-// import DialogActions from '@mui/material/DialogActions';
-// import DialogContent from '@mui/material/DialogContent';
-// import DialogContentText from '@mui/material/DialogContentText';
-// import DialogTitle from '@mui/material/DialogTitle';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
 import Rating from '@mui/material/Rating';
 import Typography from '@mui/material/Typography';
-// import { Link } from 'react-router';
-import { useAppDispatch } from '../../hooks/useStore';
+import { Link } from 'react-router';
+import { useAppDispatch, useAppSelector } from '../../hooks/useStore';
 import { addItem, decreaseQuantity, increaseQuantity, removeItem } from '../../store/cartSlice';
 import './ProductCard.css';
 import { calculateTotal, usdFormatter } from '../../services/currency';
@@ -27,8 +27,11 @@ export type ProductCardProps =
   | { variant: 'cart'; item: CartItem };
 
 function ProductCard(props: ProductCardProps) {
-  // const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+  const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+  const dialogTitleId = useId();
+  const dialogDescriptionId = useId();
   const dispatch = useAppDispatch();
+  const session = useAppSelector(state => state.auth.session);
   const isCart = props.variant === 'cart';
   const product = props.variant === 'cart' ? props.item : props.product;
 
@@ -97,20 +100,24 @@ function ProductCard(props: ProductCardProps) {
           className="product-cart-button"
           variant="contained"
           startIcon={<AddShoppingCartIcon />}
-          // onClick={() => setLoginDialogOpen(true)}
-          onClick={() => dispatch(addItem(props.product))}
+          onClick={() => {
+            if (!session) setLoginDialogOpen(true);
+            else dispatch(addItem(props.product));
+          }}
         >
           Add to cart
         </Button>
       )}
 
-      {/* <Dialog
+      <Dialog
         open={loginDialogOpen}
         onClose={() => setLoginDialogOpen(false)}
+        aria-labelledby={dialogTitleId}
+        aria-describedby={dialogDescriptionId}
       >
-        <DialogTitle>Login required</DialogTitle>
+        <DialogTitle id={dialogTitleId}>Login required</DialogTitle>
         <DialogContent>
-          <DialogContentText>Log in to add products to your cart.</DialogContentText>
+          <DialogContentText id={dialogDescriptionId}>Log in to add products to your cart.</DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setLoginDialogOpen(false)}>Cancel</Button>
@@ -123,7 +130,7 @@ function ProductCard(props: ProductCardProps) {
             Log in
           </Button>
         </DialogActions>
-      </Dialog> */}
+      </Dialog>
     </Card>
   );
 }

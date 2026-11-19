@@ -1,7 +1,13 @@
 @layer app {
   .desktop-navigation {
     display: flex;
+    align-items: center;
     gap: 8px;
+  }
+
+  .desktop-identity {
+    min-width: 0;
+    max-width: 160px;
   }
 
   .desktop-navigation .MuiListItemButton-root {

@@ -8,11 +8,12 @@ import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
 import CloseIcon from '@mui/icons-material/Close';
 import Typography from '@mui/material/Typography';
-import { navigationItems } from '../../constants/navigationItems';
-import { matchPath, NavLink, useLocation } from 'react-router';
+import { useNavigation } from '../../hooks/useNavigation';
+import { NavLink, useLocation } from 'react-router';
 import './MobileNavigation.css';
 
 function MobileNavigation() {
+  const { items, username, onLogout } = useNavigation();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -28,21 +29,33 @@ function MobileNavigation() {
             <CloseIcon />
           </IconButton>
         </div>
-        <Typography className="drawer-description">Guest</Typography>
+        <Typography className="drawer-description">{username ?? 'Guest'}</Typography>
         <Divider />
-        <List component="nav" id="mobile-navigation">
-          {navigationItems.map(({ path, label }) => (
+        <List component="nav">
+          {items.map(({ path, label }) => (
             <ListItemButton
               key={path}
               component={NavLink}
               to={path}
               end
-              selected={!!matchPath({ path, end: true }, pathname)}
+              selected={pathname === path}
               onClick={() => setMenuOpen(false)}
             >
               <ListItemText primary={label} />
             </ListItemButton>
           ))}
+          {username && (
+            <ListItemButton
+              component="button"
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onLogout();
+              }}
+            >
+              <ListItemText primary="Logout" />
+            </ListItemButton>
+          )}
         </List>
       </Drawer>
     </>

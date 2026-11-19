@@ -2,8 +2,17 @@
 
 A mobile-first marketplace demo built with React, TypeScript, Vite, and Material UI.
 The project is being developed UI-first, with Redux powering cart behavior and
-the product-limit setting. Redux Thunk/Axios integration is planned for products
-and fake authentication using [Fake Store API](https://fakestoreapi.com/).
+the product-limit setting. Axios services now provide demo login/users requests
+using [Fake Store API](https://fakestoreapi.com/). The Account form now uses
+Redux's sign-in thunk.
+
+**5.1.1 Steps 1-5** provide types, token helpers, mapped Axios requests,
+Redux login/logout, the ID 1 admin selector, and real Account form submission.
+**Step 6A** adds role-aware menus, username display, Logout, protected
+routes/actions, and the guest login dialog.
+Read the [implemented steps](docs/PHASE_5_1_FEATURE_PLAN.md) and
+[proposed Step 6 plan](docs/PHASE_5_1_STEP_6_PLAN.md). See the
+[future login steps](docs/PHASE_5_1_FUTURE_STEPS.md) for what comes later.
 
 ## Current progress
 
@@ -15,18 +24,24 @@ and fake authentication using [Fake Store API](https://fakestoreapi.com/).
   grid using 20 local mock products. Cart cards stack in narrow containers and
   use a side-by-side layout in wider containers.
 - Account form using React Hook Form for required-field validation, with a
-  password visibility toggle.
+  password visibility toggle, real login, disabled pending controls, safe errors,
+  field clearing, and a session-based Products redirect.
 - Redux cart with one product per row, quantity controls, deletion, subtotals,
   and a full USD total.
 - Admin slider controlling 10-20 visible products, saved by redux-persist in
-  local storage and restored before rendering. The default is 20; only this
-  setting is persisted, not cart contents or form fields.
+  local storage and restored before rendering. The default is 20.
 
-The cart currently assumes a logged-in demo user: Add to cart works directly,
-and items remain while navigating but reset on refresh. Buy is enabled with no
-checkout action. Admin is also visible to everyone as a UI preview. Real
-authentication, per-user cart persistence, API integration, and admin access
-restrictions are not implemented yet.
+Guests cannot open or change Cart; Add to cart opens a Cancel/Log in dialog.
+Signed-in accounts still share the preview cart until 6B/6C. Current redux-persist configuration saves
+auth, cart, and settings without filtering; this is not validated session
+restoration or user-owned cart saving. Form fields are not persisted.
+Buy has no checkout action. Only ID 1 can open Admin or change the shared limit.
+Per-user local carts, safe persistence, and products API integration remain pending.
+
+The next plan keeps one local cart per user ID, with no cart API requests or
+separate cart ID. Login, user lookup, and products use the API.
+Settings stay shared across accounts in this
+browser; login should last until Logout. These later steps are not complete.
 Detailed progress and remaining requirements are tracked in the
 [implementation phases](docs/IMPLEMENTATION_PHASES.md).
 
@@ -49,7 +64,8 @@ If dependencies change while Vite is running, restart the development server.
 
 For production, configure the host to serve `index.html` for application paths,
 without rewriting real asset requests. This lets direct links and refresh work.
-Cart and Admin routes are not protected yet.
+Cart requires login; Admin requires user ID 1. Guest navigation says Login,
+while the URL remains `/account`. Logout returns to Products.
 
 ## Available commands
 
@@ -57,10 +73,11 @@ Cart and Admin routes are not protected yet.
 | --- | --- |
 | `npm run dev` | Start the development server |
 | `npm run lint` | Check TypeScript/TSX with ESLint |
+| `npm test` | Run focused auth tests with Node's built-in runner |
 | `npm run build` | Type-check and create a production build |
 | `npm run preview` | Serve the production build locally after building |
 
-No automated test framework is configured.
+Eight auth/access tests use synthetic fixtures; no extra test framework is installed.
 
 ## Project documentation
 

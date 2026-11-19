@@ -1,3 +1,6 @@
+**Current step:** Steps 1-5 and 6A are implemented. Review the remaining
+[Step 6B/6C plan](PHASE_5_1_STEP_6_PLAN.md) before further changes.
+
 # Implementation phases and progress
 
 Use with the [overview](PROJECT_OVERVIEW.md) and
@@ -19,14 +22,16 @@ proposed approach and wait for user approval. Work one agreed step at a time.
 | --- | --- | --- |
 | 1. Foundation/shell | Implemented; final browser acceptance pending | None |
 | 2. Products UI | In progress | Foundation |
-| 3. Remaining interfaces | Account/cart/Admin routes and not-found screen implemented; role previews pending | Shared shell and UI conventions |
+| 3. Remaining interfaces | Account/cart/Admin routes; role-aware menus, guards, identity, Logout, guest dialog | Shared shell and UI conventions |
 | 4. Redux/local behavior | Cart store, actions, selectors, and hooks implemented early | Product/cart/settings UI contracts |
-| 5. API/auth | Not started | Redux and agreed session/role policies |
+| 5. API/auth | 5.1.1 Steps 1-5 and 6A; local cart ownership/restoration still pending | Redux and agreed session/role policies |
 | 6. Admin integration | Local limit persistence implemented; API/auth integration pending | Admin UI, products thunk, settings/auth |
 | 7. Verification/polish | Incremental checks only; final pass pending | Relevant features implemented |
 
-**Current agreed step:** replace page-selection context with React Router for
-Products, Cart, Admin, and Account. Access checks and API requests remain deferred.
+**Current agreed step:** Step 6A menus, identity, Logout, route/action checks,
+and guest dialog are implemented and browser-checked.
+User-keyed local carts (6B/6C) and safe restoration remain unimplemented.
+The revised scope uses no cart API requests or separate cart IDs.
 Catalogue loading/error/empty states remain pending. Confirm subsequent steps
 before implementation.
 
@@ -50,7 +55,7 @@ before implementation.
 
 - [ ] Finish browser checks at 300, 390, 599, 600, 899, 900, and wide desktop.
 - [ ] Verify container alignment and no horizontal overflow.
-- [ ] Open the drawer, resize to desktop and back, and confirm closed state,
+- [x] Open the drawer, resize to desktop and back, and confirm closed state,
   removed backdrop, released scroll lock, and usable navigation.
 - [ ] Confirm plain app-layer CSS overrides MUI without specificity workarounds.
 
@@ -103,17 +108,22 @@ mock data, and temporary requirement omissions are explicitly agreed.
 
 - [x] Create a separate LoginPage with heading.
 - [x] Add labeled username/password fields and a submit control.
-- [x] Label the login destination Account in desktop/mobile navigation.
+- [x] Label the guest login destination Login in desktop/mobile navigation (6A);
+  keep the `/account` URL and existing form heading.
 - [x] Show required-field validation without sending requests.
 - [x] Manage local fields and validation through React Hook Form's `useForm`.
 - [x] Mask passwords by default and provide an accessible visibility toggle.
-- [x] Discard form fields and errors when navigating away.
-- [x] Explicitly preview success by navigating to Products without creating a session.
-- [ ] Clear fields and show a red alert for incorrect credentials. The earlier
-  mock-result selector was removed; real credential checking is not implemented.
-- [ ] Preview pending submission and disable repeat submission while pending.
+- [x] Discard local form fields/validation on leaving; clear the previous Redux
+  request error on entry. Verify return through Login and browser Back.
+- [x] Replace the earlier preview redirect with real login in 5.1.1 Step 5.
+- [x] Clear fields and show an error Alert for incorrect credentials.
+- [x] Bind TextField values with `useWatch`; browser-check empty values and
+  lowered labels after failure, then typing and successful retry.
+- [x] Disable username/password/Submit while pending; keep the Submit text unchanged.
 - [x] Reverify missing-field validation, whitespace-only username rejection,
   password toggle, Enter submission, and page reset after the `useForm` refactor.
+- [x] Reject whitespace-only passwords before requesting login; browser-check
+  empty/space-only rejection and preservation of spaces in nonblank passwords.
 - [x] Verify form controls fit without page horizontal overflow at 300, 390,
   768, and 1280px; final visual/accessibility review remains in Phase 7.
 
@@ -146,7 +156,8 @@ mock data, and temporary requirement omissions are explicitly agreed.
 - [x] Explain that the value controls the product count, not pagination.
 - [x] Keep draft values local and apply committed values to the mock catalogue.
 - [x] Bring forward local persistence as requested; default to 20.
-- [x] Make Admin visible to everyone temporarily; role guards remain deferred.
+- [x] Replace the temporary public Admin preview with ID 1 menu/route/action
+  checks in 6A.
 - [x] Browser-verify exact 10/15/20 counts, refresh restoration, and cart retention
   when hiding product 20.
 - [x] Keep settings as a numeric product limit, with no notice state or alerts.
@@ -164,10 +175,13 @@ mock data, and temporary requirement omissions are explicitly agreed.
 - [x] Show Page not found for unmatched URLs, with a Products link.
 - [x] Remove page-selection context/provider/hook; derive selection from the URL.
 - [x] Use router links for menus and brand, closing the mobile drawer on selection.
-- [x] Navigate valid Account preview submissions to `/products`.
-- [ ] Preview anonymous, authenticated-user, and admin navigation.
-- [ ] Preview guest/user identity text and Logout as an action, not a required page.
-- [ ] Keep preview roles separate from actual authentication; no implied protection.
+- [x] Redirect Account to `/products` only when a session exists (Step 5).
+- [x] Connect anonymous, authenticated-user, and admin navigation in 6A.
+- [x] Share menu links, identity, and Logout through `useNavigation`; keep Header
+  focused on layout and mobile drawer state local. Browser-check desktop/mobile
+  role menus, Logout from Cart/Admin, and drawer cleanup after resizing.
+- [x] Show informational identity and Logout as an action, not a page.
+- [x] Derive menu/route access from the session; client checks are demo restrictions.
 - [x] Verify refresh, direct links, Back/Forward, active styling, not-found recovery,
   cart preservation, and Account reset in the production preview via browser DOM events.
 - [x] Verify mobile router links close the drawer and preserve the document.
@@ -201,8 +215,9 @@ mock data, and temporary requirement omissions are explicitly agreed.
   minus-at-one removal, deletion, and exact totals.
 - [x] Confirm per-user persisted carts; logout hides/blocks Cart without deleting it.
 - [ ] Implement user-keyed cart persistence and restore only the active user's cart.
-- [ ] Hide Cart from guest navigation; guard direct access and additions.
-- [ ] Test guest rejection once authentication replaces the logged-in demo assumption.
+- [x] Hide Cart from guest navigation; guard direct access and all cart mutations (6A).
+- [x] Test guest rejection and dialog; keep signed-in shared-cart ownership
+  limitations explicit until 6B/6C.
 
 ### 4.3 Settings
 
@@ -211,9 +226,10 @@ mock data, and temporary requirement omissions are explicitly agreed.
 - [x] Reject invalid/out-of-range/noninteger updates using explicit error behavior.
 - [x] Keep slider dragging local; no API integration until later phases.
 - [x] Replace manual product-limit storage/listener with redux-persist and PersistGate.
-- [x] Whitelist only settings; retain the in-memory cart and local form state.
-- [x] Defer cart persistence until authentication supports separate saved carts
-  by stable user ID; do not add a shared browser-wide persisted cart.
+- [ ] Replace current unfiltered root saving with approved field selection in Step 7.
+  The earlier settings-only whitelist is no longer present; form fields stay local.
+- [ ] Replace the saved shared preview cart with owner-checked user/cart links
+  and snapshots; never assign it to whichever account logs in next.
 - [x] Start the new persistence format at 20 without migrating the old key.
 - [ ] Validate restored limits; committed-value validation alone does not cover rehydration.
 - [ ] Define persistence failure handling without restoring the removed notice UI.
@@ -225,45 +241,53 @@ coupling between catalogue visibility and cart contents.
 
 ## Phase 5 - API and authentication
 
-### 5.1 Request boundary
+### 5.1.1 Login, session, permissions, and user-specific carts
 
-- [ ] Add Axios after updating the dependency manifest.
-- [ ] Create shared Axios client and typed products/auth API services.
-- [ ] Verify actual endpoint payloads; do not assume login returns a full user.
-- [ ] Define separate API contracts and application models; require explicit
-  API-to-app mapping for every successful response, even when shapes match.
-- [ ] Verify only mapped application data reaches Redux and the UI.
-- [ ] Implement async operations with Redux Toolkit thunks.
+Steps 1-5 are active. Read the [implemented steps](PHASE_5_1_FEATURE_PLAN.md),
+[proposed Step 6 plan](PHASE_5_1_STEP_6_PLAN.md), and
+[future steps](PHASE_5_1_FUTURE_STEPS.md).
 
-### 5.2 Real catalogue
+- [x] Step 1: Verify identity and define the models.
+- [x] Step 2: Add login and single-user requests with mapping.
+- [x] Step 3: Add auth state and thunks; five native Node tests, build, and lint pass.
+- [x] Step 4: Use user ID 1 as the administrator; role/logout/switching tests pass.
+- [x] Step 5: Connect Account submission/loading/errors/reset/redirect; browser checks pass.
+- [ ] Step 6: Connect navigation/guards and one local cart per user.
+  - [x] 6A: Role-aware menus, identity, Logout, routes, role/sign-in action
+    checks, guest dialog; seven tests and desktop/mobile browser checks pass.
+  - [ ] 6B: User-keyed local cart state/selectors and current-user rendering.
+  - [ ] 6C: Ownership checks for local mutations, logout, and account switching.
+- [ ] Step 7: Deliberately save/validate sessions and user-keyed local cart snapshots.
+- [ ] Step 8: Handle storage failures.
+- [ ] Step 9: Add focused tests and update the docs.
 
-- [ ] Replace mock catalogue loading with GET `/products` and a limit parameter.
-- [ ] Connect pending/succeeded/failed state to Phase 2 UI.
-- [ ] Connect Retry to the actual request action.
-- [ ] Distinguish empty results, failures, cancellation, and stale responses.
+Current root persistence saves auth/cart/settings unfiltered. It does not
+complete Step 7: carts are shared and saved identity is not checked.
+The revised plan uses one local cart per user ID, with no cart endpoint calls
+or separate cart ID. Authentication, user lookup, and products use the API.
+Steps 6-9 remain incomplete.
 
-### 5.3 Session and demo admin role
+#### 5.1.2 Products, request states, and Admin-controlled API limits
 
-- [x] Confirm one random admin from API users, persisted across refresh/login/logout.
-- [x] Confirm login survives refresh, per-user carts persist, and currency is USD.
-- [ ] Define session identity metadata, validation, and invalid/expired-session handling.
-- [ ] Define handling of a persisted admin ID missing from the fetched users.
-- [ ] Implement POST `/auth/login`, pending state, and invalid-credentials errors.
-- [ ] Persist token through a storage helper; never persist passwords.
-- [ ] Surface storage failures instead of claiming persistent login succeeded.
-- [ ] Restore approved session fields and handle malformed/incomplete storage.
-- [ ] Fetch users and persist the initial random admin user ID outside reducers/rendering.
-- [ ] Reuse that ID on refresh/login/logout and derive the role from stable user identity;
-  do not present browser-local assignment as backend security.
-- [ ] Let authenticated users add items; guests keep the enabled login-dialog
-  action without mutating the cart. Guard actual additions in the action path.
-- [ ] Enforce cart/admin route restrictions and role-aware navigation.
-- [ ] Logout clears the session and active cart view, preserves stored carts/admin ID,
-  hides Cart, denies additions/access, and exits protected UI.
-- [ ] Test rejected login, successful login, refresh, logout, and non-admin access.
+Read the [detailed products/cart implementation plan](PHASE_5_1_2_PRODUCTS_CART_PLAN.md).
+All steps are future work. It explains live products and their integration
+with the local cart without duplicating 5.1.1 ownership or persistence.
 
-**Done when:** API and demo authentication work through thunks/services without
-rewriting presentational layouts or silently swallowing failures.
+- [ ] Define a separate ApiProduct contract and mandatory validated Product mapping.
+- [ ] Implement the Axios products service and products thunk/slice/selectors.
+- [ ] Replace mock catalogue rendering with mapped API products.
+- [ ] Connect loading, visible error/Retry, successful empty, and normal states.
+- [ ] Use the restored committed limit in `/products?limit=<value>`.
+- [ ] Refetch on committed limit changes, not each slider draft update.
+- [ ] Validate restored limits and report invalid saved settings explicitly.
+- [ ] Cancel obsolete requests and guard against stale responses in reducers.
+- [ ] Preserve guest/authenticated product actions from 5.1.1.
+- [ ] Preserve cart snapshots when products disappear from the catalogue.
+- [ ] Test mapping/request failures, cancellation, stale responses, actual limit
+  parameters/counts, and real-content responsive layouts.
+
+**Done when:** live products, request UI, and Admin-controlled API limits work
+without breaking authentication, cart ownership, or totals.
 
 ## Phase 6 - Admin persistence and integration
 
@@ -274,7 +298,7 @@ rewriting presentational layouts or silently swallowing failures.
 - [ ] Avoid one request per drag movement.
 - [ ] Ignore stale responses or cancel superseded work without false error UI.
 - [ ] Make refresh restore the selected limit and use it in the first request.
-- [ ] Keep admin access guarded even when navigating directly.
+- [x] Keep admin menu/routes and dispatched setting changes guarded (6A).
 - [ ] Add persistent automated tests for limits, invalid data, and storage failures.
 - [x] Browser-check persistence and boundaries through DOM events.
 - [ ] Verify the actual network URL/params, not just displayed product count.
@@ -288,8 +312,7 @@ corrupt catalogue state or remove existing cart items.
 
 Run focused checks throughout prior phases; this is the final cross-feature pass.
 
-- [ ] Establish a minimal test runner when behavior tests are first introduced;
-  there is no configured test command today.
+- [x] Establish `npm test` using Node's built-in runner for focused auth tests.
 - [ ] Cover 3.4 -> 3 and 3.5 -> 4 stars while preserving original numeric rates.
 - [ ] Cover quantities, monetary totals, empty cart, and the agreed cart lifetime.
 - [ ] Cover login failure/success, restored session, logout, and admin access.

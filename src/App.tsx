@@ -1,12 +1,26 @@
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
+import Alert from '@mui/material/Alert';
 import Header from './components/header/Header';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Outlet, Route, Routes } from 'react-router';
+import { useAppSelector } from './hooks/useStore';
+import { selectIsAdmin } from './store/authSlice';
 import ProductsPage from './pages/ProductsPage';
 import CartPage from './pages/CartPage';
 import LoginPage from './pages/LoginPage';
 import AdminPage from './pages/AdminPage';
 import './App.css';
+
+function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
+  const session = useAppSelector(state => state.auth.session);
+  const isAdmin = useAppSelector(selectIsAdmin);
+
+  if (!session) return <Navigate to="/account" replace />;
+  if (adminOnly && !isAdmin) {
+    return <Alert severity="error">Access denied. Only the admin can open this page.</Alert>;
+  }
+  return <Outlet />;
+}
 
 function App() {
   return (
@@ -16,8 +30,12 @@ function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/products" replace />} />
           <Route path="/products" element={<ProductsPage />} />
-          <Route path="/cart" element={<CartPage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/cart" element={<CartPage />} />
+          </Route>
+          <Route element={<ProtectedRoute adminOnly />}>
+            <Route path="/admin" element={<AdminPage />} />
+          </Route>
           <Route path="/account" element={<LoginPage />} />
           <Route path="*" element={<h1>404 Not Found</h1>} />
         </Routes>

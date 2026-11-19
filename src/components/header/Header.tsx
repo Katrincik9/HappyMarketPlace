@@ -9,7 +9,6 @@ import './Header.css';
 
 function Header() {
   const isDesktop = useMediaQuery('(min-width: 900px)');
-
   return (
     <AppBar position="sticky" color="inherit" elevation={0} className="app-header">
       <Container maxWidth="lg" disableGutters className="header-toolbar">
@@ -21,7 +20,9 @@ function Header() {
           </div>
         </Link>
 
-        {isDesktop ? <DesktopNavigation /> : <MobileNavigation />}
+        {isDesktop
+          ? <DesktopNavigation />
+          : <MobileNavigation />}
       </Container>
     </AppBar>
   );

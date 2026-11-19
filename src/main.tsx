@@ -19,7 +19,7 @@ createRoot(document.getElementById('root')!).render(
         <CssBaseline />
         <Provider store={store}>
           <PersistGate loading={null} persistor={persistor}>
-            <BrowserRouter>
+            <BrowserRouter useTransitions={false}>
               <App />
             </BrowserRouter>
           </PersistGate>

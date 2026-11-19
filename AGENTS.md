@@ -11,6 +11,10 @@ Read these documents before planning or changing this project:
 
 ## Working approach
 
+- Keep implementations small and simple. Add only what the agreed step needs;
+  avoid extra files, helpers, options, or future features without a clear need.
+- Use simple words in documentation and chat explanations. Explain new technical
+  terms briefly and show how the parts work together, one step at a time.
 - Before implementation, read the context documents, explain the proposed plan
   or overall approach, and wait for the user's approval. Give the user a chance
   to change scope, behavior, or design before editing application code.
@@ -52,7 +56,7 @@ Read these documents before planning or changing this project:
 - Use `npm run lint` and `npm run build` for implementation changes, selecting
   smaller checks when sufficient. `npm run dev` starts development;
   `npm run preview` serves the production build.
-- No automated test framework is currently installed.
+- Run the configured test command when one is available; do not add a framework without a need.
 - Verify responsive and interactive behavior in a browser; build success alone
   is not evidence that layouts, focus, or drawer cleanup work.
 - Documentation-only edits do not require a build. Check local links and accuracy.
