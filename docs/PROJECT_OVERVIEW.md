@@ -2,9 +2,12 @@
 
 [5.1.1 Steps 1-5](PHASE_5_1_FEATURE_PLAN.md) provide types, identity helpers,
 mapped Axios requests, Redux login/logout, the ID 1 admin selector, and the
-connected Account form. [Step 6A](PHASE_5_1_STEP_6_PLAN.md#delivered-step-6a)
+connected Account form. [Step 6A](PHASE_5_1_FEATURE_PLAN.md#delivered-step-6a)
 adds role-aware menus, identity, Logout, protected routes/actions, and the guest
-dialog. Per-user local carts in 6B/6C remain plans for approval.
+dialog. Step 6B adds user-keyed local carts and connects the existing controls,
+including the owner checks described in 6C. Step 7 filters/checks saved data and
+verifies restored identity before access. Its agreed acceptance is complete;
+keyboard/focus work is explicitly deferred.
 
 ## Working and learning approach
 
@@ -36,9 +39,10 @@ The root [AGENTS.md](../AGENTS.md) is the coding-assistant entry point.
 - Plain CSS only; mobile-first rules and MUI CSS cascade layers.
 
 Redux Toolkit and React Redux power auth state, the cart, and the product-limit setting.
-The current unfiltered redux-persist config saves all three slices; PersistGate
-delays rendering until rehydration. Validated session restoration and cart
-ownership are not implemented.
+Redux-persist whitelists auth/cart/settings and saves only approved fields.
+Current-format transforms validate saved data. PersistGate waits for storage;
+a separate thunk verifies a saved user before protected access.
+Browser process restart checks pass; storage failures remain pending.
 React Router handles URL navigation. Axios is installed and used by login/single-user
 services. No additional test framework is installed.
 Redux Toolkit's default thunk middleware runs the sign-in flow;
@@ -107,10 +111,10 @@ RTK Query is not the selected asynchronous approach.
 | Shell | Header, asset logo, footer, main container, responsive spacing | Full responsive regression pass |
 | Navigation | Router, role-aware desktop/mobile links, identity, Logout, protected Cart/Admin routes | Production-host verification, final acceptance |
 | Products | 20 local samples reusing four SVG illustrations, cards, ratings, limited fluid grid | API, request states, final browser acceptance |
-| Cart and login | Real login, guest dialog, guarded cart actions; rows, quantities, totals | Local cart ownership, safe per-user persistence |
-| Admin | Integer 10-20 slider, saved shared limit, ID 1 menu/route/action checks | Restored-data validation, actual API limit |
-| State and requests | URL-owned navigation, local UI state, Redux auth/cart/settings, typed hooks, mapped Axios services, connected sign-in thunk | Products service/thunk, user-keyed cart state, safe restoration |
-| Validation | Eight auth/access tests, build/lint, Account/menu/guard/dialog browser checks | Persistence tests and final browser acceptance |
+| Cart and login | Real login, guest dialog, owner-checked user carts; rows, quantities, totals; checked saved data and restored identity | Storage failures, final acceptance |
+| Admin | Integer 10-20 slider, saved shared limit, ID 1 menu/route/action checks, restored-limit validation/reset | Actual API limit |
+| State and requests | URL-owned navigation, user-keyed carts, mapped services, login/restore thunks, filtered/validated saved data | Products service/thunk, storage failures |
+| Validation | Sixteen auth/access/cart/persistence tests, lint/build, delayed startup/Retry/invalid-data desktop/mobile and browser restart checks | Deferred keyboard/focus work, storage exception tests, final acceptance |
 
 ### Deliberate UI changes and requirement gaps
 
@@ -120,11 +124,17 @@ RTK Query is not the selected asynchronous approach.
 - Step 6A replaces the assumed logged-in preview with real session checks:
   guests see Products/Login and the login-required dialog on Add to cart.
   Cart is hidden/protected for guests; Admin is restricted to ID 1.
-  Signed-in users still share the preview array until 6B/6C adds cart ownership.
-- Current root persistence saves one shared cart and auth, including temporary
-  status/error/request IDs. This is unfinished persistence, not the intended
-  user-owned cart model or validated session restoration. Do not assign the
-  preview cart to the next signed-in user. Form fields are not persisted.
+  Step 6B now selects and changes only the signed-in user's cart.
+- Root persistence saves session, user-keyed carts, and the shared limit.
+  Temporary auth/form fields are not saved. The saved session is a candidate
+  until the user lookup succeeds. Cart/Admin wait without redirecting during
+  checking; public Products remains visible with cart actions disabled.
+  Failed verification offers Retry or Sign in on Account. Protected Cart/Admin
+  URLs redirect there after a failed check. Login stays reachable during checking,
+  with a normal spinner on Account and no technical verification alert.
+  Invalid carts stay saved but unavailable, with an error only on Cart;
+  recovery is undecided. Current-format validators are not
+  old-format migration. Browser storage/JSON failure handling remains Step 8.
 - React Router replaces page-selection context. Routes are `/products`, `/cart`,
   `/admin`, and `/account`; `/` redirects to `/products`. Unknown URLs show a
   not-found screen with a Products link. Navigation and logo links do not reload
@@ -136,9 +146,11 @@ RTK Query is not the selected asynchronous approach.
   setting, show 20 products. The former manual-storage format is ignored; the
   switch to redux-persist intentionally starts at 20 without migrating that value.
   The settings reducer rejects invalid committed limits with a RangeError.
-  The current minimal persistence config has no restoration transform, custom
-  error handlers, or settings alerts. Restored values are not currently validated;
-  the default of 20 applies when no setting was saved, not to all invalid data.
+  Settings runtime state holds only `limit`, while storage keeps the numeric
+  limit. Invalid saved limits automatically become and save back as 20, without
+  a UI warning or reset button. Missing data also uses 20.
+  Valid setting changes still require ID 1;
+  automatic recovery also works for guests.
   Cart snapshots are unaffected by changes to the catalogue limit.
 - Cards display rounded stars, the original numeric rate, and review count in
   parentheses. Star rounding does not change the displayed numeric rate.
@@ -180,12 +192,12 @@ RTK Query is not the selected asynchronous approach.
 
 - Configure and verify the production host's SPA fallback for direct URLs and
   refresh. Cart/Admin routes are protected in 6A; validated saved-session
-  restoration remains pending.
-- Handle failed user lookups when restoring sessions. Token identity parsing
-  and matching are implemented; expiration handling is intentionally omitted.
+  restoration is implemented, with isolated browser process restart verified.
+- Restored-user lookup failures offer Retry or Sign in on Account. Token identity
+  matching is implemented; expiration handling is intentionally omitted.
 - Guest Add to cart dialog is restored in 6A. Keep the removed inline caption absent.
-- Add restored-limit validation and review persistence failure handling before
-  treating malformed or unavailable storage as covered.
+- Restored-limit validation/reset is implemented. Storage read/write/JSON
+  failures remain pending; do not treat unavailable storage as covered.
 
 ## Out of scope initially
 
@@ -196,6 +208,9 @@ editing are now explicitly requested cart features.
 
 ## Next milestone
 
-Review the remaining [Step 6B/6C plan](PHASE_5_1_STEP_6_PLAN.md) for local cart ownership.
+Local cart ownership is delivered in the
+[Step 6 notes](PHASE_5_1_FEATURE_PLAN.md#step-6---navigation-guards-and-one-local-cart-per-user).
+Read the [completed Step 7 notes](PHASE_5_1_STEP_7_PLAN.md), then discuss Step 8
+before more implementation.
 Implement only the next agreed step. The [roadmap](IMPLEMENTATION_PHASES.md)
 keeps the later work.

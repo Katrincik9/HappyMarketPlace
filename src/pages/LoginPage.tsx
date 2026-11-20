@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import Button from '@mui/material/Button';
 import Alert from '@mui/material/Alert';
+import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import TextField from '@mui/material/TextField';
@@ -10,14 +11,15 @@ import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { Navigate } from 'react-router';
 import { useAppDispatch, useAppSelector } from '../hooks/useStore';
-import { clearLoginError, signIn } from '../store/authSlice';
+import { clearLoginError, restoreSession, signIn, signOut } from '../store/authSlice';
 import './Pages.css';
 import './LoginPage.css';
 
 function LoginPage() {
   const dispatch = useAppDispatch();
-  const { session, status, error } = useAppSelector(state => state.auth);
-  const loading = status === 'loading';
+  const { session, status, error, restoration } = useAppSelector(state => state.auth);
+  const isLoggingIn = status === 'loading';
+  const isRestoringSession = restoration.status === 'pending' || restoration.status === 'checking';
   const [showPassword, setShowPassword] = useState(false);
   const { register, handleSubmit, reset, control, formState: { errors } } = useForm({
     defaultValues: {
@@ -46,6 +48,23 @@ function LoginPage() {
       <Typography component="h1" variant="h5" className="section-heading">
         Your account
       </Typography>
+      {isRestoringSession && <CircularProgress />}
+      {restoration.status === 'failed' && (
+        <Alert
+          severity="error"
+          action={
+            <>
+              {restoration.candidate && (
+                <Button color="inherit" onClick={() => dispatch(restoreSession())}>Retry</Button>
+              )}
+              <Button color="inherit" onClick={() => dispatch(signOut())}>Sign in</Button>
+            </>
+          }
+        >
+          {restoration.error}
+        </Alert>
+      )}
+      {restoration.status === 'idle' && (
       <form className="login-form" onSubmit={onSubmit} noValidate>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField
@@ -55,7 +74,7 @@ function LoginPage() {
           })}
           value={username}
           label="Username"
-          disabled={loading}
+          disabled={isLoggingIn}
           required
           error={!!errors.username}
           helperText={errors.username?.message}
@@ -67,7 +86,7 @@ function LoginPage() {
           })}
           value={password}
           label="Password"
-          disabled={loading}
+          disabled={isLoggingIn}
           type={showPassword ? 'text' : 'password'}
           required
           error={!!errors.password}
@@ -87,10 +106,11 @@ function LoginPage() {
             },
           }}
         />
-        <Button type="submit" variant="contained" disabled={loading}>
+        <Button type="submit" variant="contained" disabled={isLoggingIn}>
           Submit
         </Button>
       </form>
+      )}
     </section>
   );
 }

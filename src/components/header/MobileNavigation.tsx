@@ -19,7 +19,7 @@ function MobileNavigation() {
 
   return (
     <>
-      <IconButton className="mobile-menu-button" aria-expanded={menuOpen} aria-controls={menuOpen ? 'mobile-navigation' : undefined} onClick={() => setMenuOpen(true)}>
+      <IconButton className="mobile-menu-button" onClick={() => setMenuOpen(true)}>
         <MenuIcon />
       </IconButton>
       <Drawer anchor="top" open={menuOpen} onClose={() => setMenuOpen(false)} className="mobile-drawer">

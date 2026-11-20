@@ -18,4 +18,10 @@ export type AuthState = {
   status: 'idle' | 'loading' | 'failed';
   error: string | null;
   requestId: string | null;
+  restoration: {
+    candidate: Session | null;
+    status: 'idle' | 'pending' | 'checking' | 'failed';
+    error: string | null;
+    requestId: string | null;
+  };
 };

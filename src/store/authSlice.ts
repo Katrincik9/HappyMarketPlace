@@ -6,16 +6,22 @@ import { resolveSession } from '../services/session.ts';
 import { ResponseError } from '../services/validation.ts';
 import type { RootState } from './store.ts';
 
-const initialState: AuthState = {
+export const initialAuthState: AuthState = {
   session: null,
   status: 'idle',
   error: null,
   requestId: null,
+  restoration: { 
+    candidate: null, 
+    status: 'idle', 
+    error: null, 
+    requestId: null 
+  },
 };
 
 const authSlice = createSlice({
   name: 'auth',
-  initialState,
+  initialState: initialAuthState,
   reducers: {
     loginStarted(state, { payload }: PayloadAction<string>) {
       state.status = 'loading';
@@ -27,6 +33,7 @@ const authSlice = createSlice({
       if (state.requestId !== payload.requestId) return;
       state.session = payload.session;
       state.status = 'idle';
+      state.error = null;
       state.requestId = null;
     },
 
@@ -44,17 +51,36 @@ const authSlice = createSlice({
     },
 
     signOut() {
-      return initialState;
+      return initialAuthState;
+    },
+
+    restorationStarted(state, { payload }: PayloadAction<string>) {
+      state.restoration.status = 'checking';
+      state.restoration.error = null;
+      state.restoration.requestId = payload;
+    },
+
+    restorationSucceeded(state, { payload }: PayloadAction<{ requestId: string; session: Session }>) {
+      if (state.restoration.requestId !== payload.requestId) return;
+      state.session = payload.session;
+      state.restoration = initialAuthState.restoration;
+    },
+
+    restorationFailed(state, { payload }: PayloadAction<{ requestId: string; message: string; invalid: boolean }>) {
+      if (state.restoration.requestId !== payload.requestId) return;
+      state.restoration.status = 'failed';
+      state.restoration.error = payload.message;
+      state.restoration.requestId = null;
+      if (payload.invalid) state.restoration.candidate = null;
     },
   },
 });
 
-const { loginStarted, loginSucceeded, loginFailed } = authSlice.actions;
-export const { clearLoginError, signOut } = authSlice.actions;
+const { loginStarted, loginSucceeded, loginFailed, restorationStarted, restorationSucceeded, restorationFailed, clearLoginError, signOut } = authSlice.actions;
+export { clearLoginError, signOut };
 export default authSlice.reducer;
 
-export const selectIsAdmin = (state: { auth: AuthState }) =>
-  state.auth.session?.user.id === 1;
+export const selectIsAdmin = (state: { auth: AuthState }) => state.auth.session?.user.id === 1;
 
 function loginErrorMessage(error: unknown): string {
   if (error instanceof ResponseError) return error.message;
@@ -67,12 +93,12 @@ function loginErrorMessage(error: unknown): string {
   return 'An unexpected login error occurred. Please try again.';
 }
 
-type SignInThunk = ThunkAction<Promise<void>, RootState, unknown, UnknownAction>;
+type AuthThunk = ThunkAction<Promise<void>, RootState, unknown, UnknownAction>;
 
-export function signIn(credentials: LoginCredentials): SignInThunk {
+export function signIn(credentials: LoginCredentials): AuthThunk {
   return async (dispatch, getState) => {
-    const { status, session: currentSession } = getState().auth;
-    if (status === 'loading' || currentSession) return;
+    const { status, session, restoration } = getState().auth;
+    if (status === 'loading' || session || restoration.status !== 'idle') return;
 
     const requestId = nanoid();
     dispatch(loginStarted(requestId));
@@ -89,7 +115,30 @@ export function signIn(credentials: LoginCredentials): SignInThunk {
       dispatch(loginSucceeded({ requestId, session }));
     } catch (error) {
       const message = loginErrorMessage(error);
-      dispatch(loginFailed({ requestId, message}));
+      dispatch(loginFailed({ requestId, message }));
+    }
+  };
+}
+
+export function restoreSession(): AuthThunk {
+  return async (dispatch, getState) => {
+    const { candidate, status } = getState().auth.restoration;
+    if (!candidate || (status !== 'pending' && status !== 'failed')) return;
+    const requestId = nanoid();
+    dispatch(restorationStarted(requestId));
+    try {
+      const session = await resolveSession(candidate.token);
+      dispatch(restorationSucceeded({ requestId, session }));
+    } catch (error) {
+      const invalid = error instanceof ResponseError;
+
+      dispatch(restorationFailed({
+        requestId,
+        message: invalid
+          ? error.message
+          : 'Cannot verify your saved session. Please retry or sign in again.',
+        invalid,
+      }));
     }
   };
 }

@@ -1,17 +1,20 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { DEFAULT_PRODUCT_LIMIT, isValidProductLimit } from '../constants/productLimit.ts';
 
-const initialState: number = DEFAULT_PRODUCT_LIMIT;
+export type SettingsState = number;
+
+const initialState: SettingsState = DEFAULT_PRODUCT_LIMIT;
 
 const settingsSlice = createSlice({
   name: 'settings',
   initialState,
   reducers: {
-    setProductLimit(_state, { payload: limit }: PayloadAction<number>) {
-      if (!isValidProductLimit(limit)) {
-        throw new RangeError('The product limit must be a whole number from 10 to 20.');
+    setProductLimit: (_state, action: PayloadAction<number>) => {
+      if (!isValidProductLimit(action.payload)) {
+        throw new RangeError('Invalid product limit.');
       }
-      return limit;
+
+      return action.payload;
     },
   },
 });

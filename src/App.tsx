@@ -14,7 +14,9 @@ import './App.css';
 function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   const session = useAppSelector(state => state.auth.session);
   const isAdmin = useAppSelector(selectIsAdmin);
+  const restorationStatus = useAppSelector(state => state.auth.restoration.status);
 
+  if (restorationStatus  === 'pending' || restorationStatus  === 'checking') return null;
   if (!session) return <Navigate to="/account" replace />;
   if (adminOnly && !isAdmin) {
     return <Alert severity="error">Access denied. Only the admin can open this page.</Alert>;

@@ -1,5 +1,8 @@
-**Current step:** Steps 1-5 and 6A are implemented. Review the remaining
-[Step 6B/6C plan](PHASE_5_1_STEP_6_PLAN.md) before further changes.
+**Current step:** Steps 1-7 are implemented for the agreed scope. Step 7 includes
+verified browser restart; keyboard/focus work is explicitly deferred.
+Discuss Step 8 before further implementation; see the
+[implemented steps](PHASE_5_1_FEATURE_PLAN.md) and
+[Step 7 notes](PHASE_5_1_STEP_7_PLAN.md).
 
 # Implementation phases and progress
 
@@ -24,13 +27,16 @@ proposed approach and wait for user approval. Work one agreed step at a time.
 | 2. Products UI | In progress | Foundation |
 | 3. Remaining interfaces | Account/cart/Admin routes; role-aware menus, guards, identity, Logout, guest dialog | Shared shell and UI conventions |
 | 4. Redux/local behavior | Cart store, actions, selectors, and hooks implemented early | Product/cart/settings UI contracts |
-| 5. API/auth | 5.1.1 Steps 1-5 and 6A; local cart ownership/restoration still pending | Redux and agreed session/role policies |
+| 5. API/auth | Steps 1-7 for agreed scope; keyboard/focus deferred, storage failures/final acceptance pending | Redux and agreed session/role policies |
 | 6. Admin integration | Local limit persistence implemented; API/auth integration pending | Admin UI, products thunk, settings/auth |
 | 7. Verification/polish | Incremental checks only; final pass pending | Relevant features implemented |
 
 **Current agreed step:** Step 6A menus, identity, Logout, route/action checks,
 and guest dialog are implemented and browser-checked.
-User-keyed local carts (6B/6C) and safe restoration remain unimplemented.
+User-keyed local carts and mutation owner checks are implemented and
+desktop/mobile checked. Saved-data filtering/validation and restored-user
+verification are implemented, including browser restart checks. Keyboard/focus
+work is deferred; storage failures remain Step 8.
 The revised scope uses no cart API requests or separate cart IDs.
 Catalogue loading/error/empty states remain pending. Confirm subsequent steps
 before implementation.
@@ -214,10 +220,11 @@ mock data, and temporary requirement omissions are explicitly agreed.
 - [x] Add focused Node reducer tests for repeated adds, quantity controls,
   minus-at-one removal, deletion, and exact totals.
 - [x] Confirm per-user persisted carts; logout hides/blocks Cart without deleting it.
-- [ ] Implement user-keyed cart persistence and restore only the active user's cart.
+- [x] Save user-keyed carts through existing redux-persist; select only the active
+  user's items. Browser-check refresh and account switching.
 - [x] Hide Cart from guest navigation; guard direct access and all cart mutations (6A).
-- [x] Test guest rejection and dialog; keep signed-in shared-cart ownership
-  limitations explicit until 6B/6C.
+- [x] Test guest rejection/dialog, cross-user mutation rejection, independent
+  snapshots/quantities/totals, and logout/account switching.
 
 ### 4.3 Settings
 
@@ -226,12 +233,12 @@ mock data, and temporary requirement omissions are explicitly agreed.
 - [x] Reject invalid/out-of-range/noninteger updates using explicit error behavior.
 - [x] Keep slider dragging local; no API integration until later phases.
 - [x] Replace manual product-limit storage/listener with redux-persist and PersistGate.
-- [ ] Replace current unfiltered root saving with approved field selection in Step 7.
-  The earlier settings-only whitelist is no longer present; form fields stay local.
-- [ ] Replace the saved shared preview cart with owner-checked user/cart links
-  and snapshots; never assign it to whichever account logs in next.
+- [x] Whitelist auth/cart/settings and save only session, snapshots, numeric limit.
+  Temporary auth/form fields stay runtime-only (7A).
+- [x] Replace the shared preview cart with user-keyed snapshots. Persist only
+  the current cart format directly; no old-format transform or migration.
 - [x] Start the new persistence format at 20 without migrating the old key.
-- [ ] Validate restored limits; committed-value validation alone does not cover rehydration.
+- [x] Validate restored limits; automatically reset invalid saved values to 20 without a UI warning.
 - [ ] Define persistence failure handling without restoring the removed notice UI.
 - [ ] Review redux-persist lifecycle serializability warnings; default middleware
   currently has no persistence-action exclusions.
@@ -243,8 +250,8 @@ coupling between catalogue visibility and cart contents.
 
 ### 5.1.1 Login, session, permissions, and user-specific carts
 
-Steps 1-5 are active. Read the [implemented steps](PHASE_5_1_FEATURE_PLAN.md),
-[proposed Step 6 plan](PHASE_5_1_STEP_6_PLAN.md), and
+Steps 1-7 are delivered for the agreed scope. Read the [implemented steps](PHASE_5_1_FEATURE_PLAN.md),
+[Step 7 notes](PHASE_5_1_STEP_7_PLAN.md), and
 [future steps](PHASE_5_1_FUTURE_STEPS.md).
 
 - [x] Step 1: Verify identity and define the models.
@@ -252,20 +259,30 @@ Steps 1-5 are active. Read the [implemented steps](PHASE_5_1_FEATURE_PLAN.md),
 - [x] Step 3: Add auth state and thunks; five native Node tests, build, and lint pass.
 - [x] Step 4: Use user ID 1 as the administrator; role/logout/switching tests pass.
 - [x] Step 5: Connect Account submission/loading/errors/reset/redirect; browser checks pass.
-- [ ] Step 6: Connect navigation/guards and one local cart per user.
+- [x] Step 6: Connect navigation/guards and one local cart per user.
   - [x] 6A: Role-aware menus, identity, Logout, routes, role/sign-in action
     checks, guest dialog; seven tests and desktop/mobile browser checks pass.
-  - [ ] 6B: User-keyed local cart state/selectors and current-user rendering.
-  - [ ] 6C: Ownership checks for local mutations, logout, and account switching.
-- [ ] Step 7: Deliberately save/validate sessions and user-keyed local cart snapshots.
+  - [x] 6B: User-keyed local cart state/selectors and current-user rendering.
+  - [x] 6C: Mutation owner checks connected with the controls in 6B;
+    logout/account switching and rejection tests pass.
+- [x] Step 7: Save/validate sessions and user-keyed local cart snapshots (agreed scope).
+  - [x] 7A: Option A transforms, typed validators, whitelist and transient reset.
+  - [x] Group runtime cart validation metadata under `cart.recovery`, without changing saved data.
+  - [x] 7B/7C: startup identity check, candidate/request guards,
+    waiting routes, Account-local Retry/Sign in, Cart-local error, automatic saved-limit reset.
+  - [x] Remove global saved-data alerts; normal verification uses no technical message.
+  - [x] Actual isolated browser process close/reopen and combined desktop/mobile checks.
+  - [ ] Deferred by user: keyboard/focus behavior after recovery actions.
 - [ ] Step 8: Handle storage failures.
 - [ ] Step 9: Add focused tests and update the docs.
 
-Current root persistence saves auth/cart/settings unfiltered. It does not
-complete Step 7: carts are shared and saved identity is not checked.
+Root persistence saves only approved fields. Saved identity remains inactive
+until the user lookup succeeds. Invalid owner carts are retained but unavailable.
+Invalid saved limits automatically reset to 20 without a UI warning; storage exceptions remain Step 8.
 The revised plan uses one local cart per user ID, with no cart endpoint calls
 or separate cart ID. Authentication, user lookup, and products use the API.
-Steps 6-9 remain incomplete.
+Steps 8-9 remain pending. Sixteen tests, lint/build, and desktop/mobile
+startup/Retry/invalid-data/refresh/restart checks pass. No old-format migration is included.
 
 #### 5.1.2 Products, request states, and Admin-controlled API limits
 
@@ -279,7 +296,7 @@ with the local cart without duplicating 5.1.1 ownership or persistence.
 - [ ] Connect loading, visible error/Retry, successful empty, and normal states.
 - [ ] Use the restored committed limit in `/products?limit=<value>`.
 - [ ] Refetch on committed limit changes, not each slider draft update.
-- [ ] Validate restored limits and report invalid saved settings explicitly.
+- [x] Validate restored limits and automatically recover invalid saved settings to 20 (7A).
 - [ ] Cancel obsolete requests and guard against stale responses in reducers.
 - [ ] Preserve guest/authenticated product actions from 5.1.1.
 - [ ] Preserve cart snapshots when products disappear from the catalogue.
@@ -293,7 +310,8 @@ without breaking authentication, cart ownership, or totals.
 
 - [x] Restore the persisted product limit before rendering through PersistGate.
 - [x] Persist committed slider changes through redux-persist.
-- [ ] Validate restored data and handle storage failures; custom safeguards were removed.
+- [x] Validate restored limits and automatically reset invalid data to 20 without a UI warning (Step 7).
+- [ ] Handle storage read/write/JSON failures (Step 8).
 - [ ] Refetch with the committed integer using `/products?limit=<value>`.
 - [ ] Avoid one request per drag movement.
 - [ ] Ignore stale responses or cancel superseded work without false error UI.

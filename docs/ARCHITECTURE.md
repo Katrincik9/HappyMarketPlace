@@ -1,6 +1,6 @@
 # Architecture and decisions
 
-## Current Steps 1-5 and 6A
+## Current Steps 1-6
 
 [5.1.1 Steps 1-5](PHASE_5_1_FEATURE_PLAN.md) are active:
 
@@ -15,14 +15,17 @@
 
 The Account form dispatches the sign-in thunk and reads loading/errors/session.
 The existing store uses redux-persist's built-in browser adapter. Its current
-unfiltered configuration saves auth, the shared cart, and settings. This is not
-validated session restoration or per-user cart persistence. No store factory
-was added; Step 5 does not change persistence configuration.
+configuration whitelists auth/cart/settings. Current-format transforms save only
+session, user cart snapshots, and numeric limit. Saved auth is an unverified
+candidate until `restoreSession` resolves the mapped user. Temporary auth fields
+are not saved. Only the current user-keyed cart format is supported; no legacy migration.
+No store factory was added.
 
 `selectIsAdmin` derives the role from `session.user.id === 1`; it does not store
-a separate flag. [Step 6A](PHASE_5_1_STEP_6_PLAN.md#delivered-step-6a) connects
+a separate flag. [Step 6A](PHASE_5_1_FEATURE_PLAN.md#delivered-step-6a) connects
 role-aware menus, identity, Logout, routes/actions, and the guest dialog.
-User-keyed local carts in 6B/6C are not implemented. The backend-cart proposal
+Step 6B implements user-keyed carts and the owner checks described in 6C.
+The backend-cart proposal
 has been replaced: only authentication, user lookup, and products use the API.
 
 Read the [overview](PROJECT_OVERVIEW.md) for scope and the
@@ -105,22 +108,33 @@ src/
 - Mobile navigation owns `menuOpen`. Desktop switching unmounts the drawer,
   resetting its state. 6A browser checks verified drawer closure, released
   scroll lock/backdrop, and closed state when returning to mobile.
-- ProductsPage maps the first `settings` samples (the numeric product limit) to `ProductCard`
+- ProductsPage maps the first `settings.limit` samples to `ProductCard`
   props. There are 20 distinct mock entries reusing four local illustrations.
 - AdminPage owns the slider draft. Slider `onChange` updates only the local
   preview; `onChangeCommitted` dispatches integer changes on release or committed
   keyboard input, rather than persisting every drag update.
-  redux-persist wraps the combined root reducer without a whitelist;
-  reducers never access storage. PersistGate waits for restoration before the
-  first app render. Settings state is a number, not an object; its reducer
-  validates committed limits and returns the new number.
-  The current persistence config contains only the key and storage adapter.
-  It saves auth/cart/settings, including temporary auth fields; safe restoration
-  and ownership remain pending. There is no restoration transform, custom error middleware,
-  or `writeFailHandler`. Restored settings are not validated by the slice reducer.
+  redux-persist wraps the combined root reducer with an auth/cart/settings whitelist;
+  reducers never access storage. PersistGate waits for saved data before the
+  first app render, not for the user lookup. Settings runtime state is `{ limit }`;
+  storage keeps a number. The transform replaces invalid saved limits with 20
+  before pages render. Redux Persist saves the corrected number without a UI
+  warning or reset button. Invalid-data diagnostics stay in the console.
+  The root whitelist prevents future slices from being saved automatically.
+  `onBeforeLift` dispatches `restoreSession` without awaiting its network request;
+  public Products renders without verification alerts, while Cart/Admin wait on
+  the requested URL during checking. Failed checks redirect protected URLs to Account.
+  Auth's separate `restoration` state keeps candidate/status/error/request ID
+  out of the active session and out of storage. Retry retains the candidate;
+  Account's Sign in abandons it. Late outcomes cannot undo Logout/new login.
+  Cart transforms quarantine invalid owner arrays without deleting them.
+  Cart data stays in `cart.byUserId`; runtime validation metadata is grouped
+  under `cart.recovery`. Cart actions update the data, while persistence manages
+  recovery metadata. The saved format is unchanged and excludes that wrapper.
+  There is no custom storage-error middleware or `writeFailHandler`.
   Redux Toolkit's default middleware remains enabled without persistence-action
   exclusions; lifecycle serializability warnings still need review.
-  No settings notice state or alerts are present.
+  There is no global saved-data notice. Account owns restoration failure/recovery
+  and normal loading UI; Cart owns the current user's unavailable-cart error.
 - LoginPage is labeled Login in guest navigation, still at `/account`.
   React Hook Form's `useForm`
   manages local fields and required-field errors. TextFields keep direct
@@ -134,33 +148,49 @@ src/
   The page makes no requests itself. Leaving unmounts and resets the form.
   On entry it dispatches `clearLoginError`, removing the previous Redux request
   error and returning failed status to idle without changing a session or
-  interrupting an active login.
+  interrupting an active login. Login remains reachable while restoration is
+  unresolved. Pending/checking shows a normal CircularProgress, not an Alert.
+  Failed restoration shows its error, Retry when a candidate remains, and
+  Sign in to abandon restoration and reveal the normal form.
 - Both pages render ProductCard with a typed `variant` prop. The `catalogue`
   variant receives a Product, shows rating/description, and dispatches `addItem`.
   The `cart` variant receives a CartItem snapshot and dispatches quantity/removal
   actions. Image, category, title, and unit-price markup are shared; cart items
-  do not need catalogue-only fields. CartPage selects items and the derived total.
+  do   not need catalogue-only fields. CartPage selects items and the derived total.
+  An unavailable current cart shows an error there, without rendering empty-cart
+  text, totals, or Buy. No saved cart data is deleted or changed.
 - ProductCard renders a single article root without a wrapper. The cart list
   establishes the named inline-size container for its cards. Cart cards stack
   image and details in narrow containers and place them side by side in wider
   containers, independent of viewport width. The cart remains one item per list
   row, and catalogue cards remain vertical.
 - Guest Add to cart opens the Cancel/Log in dialog without mutating state.
-  Signed-in cart behavior remains the shared preview; ownership is pending 6B/6C.
+  Signed-in actions include the current session's user ID in their payload.
+  `addItem` takes `{ userId, product }`; quantity/removal actions take
+  `{ userId, productId }`.
 - `accessMiddleware` rejects all four cart mutations for guests and rejects
   `setProductLimit` unless `selectIsAdmin` is true, before reducers run.
+  Cart mutations must target the signed-in user's ID, including for admins.
   Redux Toolkit's `isAnyOf` groups the four cart action checks.
   Unauthorized direct dispatches throw explicit errors; UI paths instead use
   guards/dialogs. Middleware does not perform storage or HTTP work.
 - `main.tsx` provides the Redux store. Cart stores only display snapshots,
   including Product's `price` in dollars, and quantities. It survives page
-  changes and is currently saved as one shared cart. The shared `calculateTotal` helper sums integer
+  changes and is saved under `cart.byUserId`. `selectCartItems` reads only the
+  current session's entry, returning a stable empty array for guests/new users.
+  `selectCartTotal` derives that user's total. No active-cart copy is stored.
+  The shared `calculateTotal` helper sums integer
   cents internally and returns dollars for both line subtotals and the cart
   total. Individual prices are formatted directly with `usdFormatter`.
 
 Login/single-user services, Redux auth, and the Account form are connected.
-Route/action access checks are implemented. Signed-in users still share one
-cart; this is not user-keyed local cart behavior or validated restoration.
+Route/action access checks and user-keyed local carts are implemented.
+Logout hides the active cart without deleting any user's items.
+Saved shapes and identity are checked before protected access. Invalid owner
+carts remain saved but unavailable, with an error only on Cart; invalid saved
+limits automatically reset to 20 without a UI warning.
+Browser restart checks pass. Read/write/JSON failures remain Step 8;
+keyboard/focus work was deferred by the user.
 Sign-in is a plain thunk so credentials never enter generated action metadata.
 Request IDs prevent old results from undoing logout or newer attempts; duplicate
 pending submissions are blocked. Only mapped sessions and safe errors enter state.
@@ -202,10 +232,10 @@ dependency as missing.
 | Drawer visibility | MobileNavigation local state | Temporary state used by one component |
 | Form fields, password visibility | Local component state | UI-only input state; never persist passwords |
 | Products/request status | Redux, planned | Shared data and asynchronous lifecycle |
-| Auth/token | Redux, currently saved unfiltered | Session and sign-in loading/error/request ID; safe restoration pending |
+| Auth/token | Redux; only session saved | Runtime restoration candidate and request guards; API check before access |
 | Demo role | Derived auth selector | ID 1 menu, route, and setting-action checks |
-| Cart | Redux, currently one saved shared array | User/cart ownership pending; total derived in cents |
-| Committed product limit | Redux settings slice | Shared persisted setting; limits mocks now, API later |
+| Cart | Redux `byUserId`, saved locally | Current session selects the owner; total derived in cents |
+| Committed product limit | Redux settings slice | Only numeric limit saved; automatic invalid-data reset to 20, no UI warning state |
 | Slider draft during dragging | AdminPage local state | Apply/persist only on committed changes |
 
 Do not maintain a second page-selection state alongside the URL, whether in
@@ -248,8 +278,8 @@ as they emerge.
 
 - `products`: items, request status/error, request identity if used for stale guards.
 - `auth`: session token/user, status/error/request ID; derive rather than store role.
-- `cart`: one array of CartItem snapshots/quantities per user ID, replacing the
-  shared array. No separate cart ID or network request state is needed.
+- `cart` (implemented): `byUserId` maps user IDs to CartItem arrays. Entries are
+  created on first addition. No cart ID or network request state is needed.
 - `settings`: committed integer product limit.
 
 Store enough cart display data to survive catalogue limit changes. Do not remove
@@ -259,16 +289,19 @@ calculations; do not maintain a separately mutable total.
 Persist carts by stable user ID. On logout, clear the active in-memory view and
 block access/additions, but preserve saved carts; account switching restores only
 the new user's cart. Wait for session restoration before selecting a saved cart.
-This is future behavior. Current unfiltered root saving is not sufficient:
-it saves an ownerless shared cart and transient auth state, and opts future root
-slices into persistence. Step 7 must deliberately save only approved fields.
+User-keyed selection/mutations and Step 7A field selection/validation are implemented.
+7B/7C verifies identity and shows checking/failure states.
+The candidate is preserved while pending, but never exposed as an active user.
+Only the current user-keyed cart format is supported. There is no old-format
+migration. Current-format validation lives in `store/persistence.ts`.
 
 The cart plan keys items directly by the current session's user ID. Selectors
 expose only that user's items; guarded mutations update only that entry.
 No cart endpoints, backend cart selection, ApiCart mapping, or cart-specific
 product lookups are needed. A saved CartItem already contains its display data.
-See the [Step 6 plan](PHASE_5_1_STEP_6_PLAN.md) for ownership checks and the
-separate persistence step.
+See the [implemented Step 6](PHASE_5_1_FEATURE_PLAN.md#step-6---navigation-guards-and-one-local-cart-per-user)
+for ownership checks and the [Step 7 notes](PHASE_5_1_STEP_7_PLAN.md)
+for implemented safe persistence.
 
 Products will use API-to-app mapping in 5.1.2. Add to cart then copies a compact
 snapshot from the mapped Product. Agree on handling old sample snapshots before
@@ -345,11 +378,11 @@ extend it, not rebuild the shell by default.
 - Required persistence: login token with minimum user identity metadata, separate
   local carts keyed by user ID and the shared product limit. Login should survive browser
   restart until Logout. Current redux-persist under `persist:happy-marketplace`
-  saves whole auth/cart/settings slices without filtering or ownership.
-  This does not complete safe restoration or per-user saving.
+  saves filtered session, user-keyed snapshots, and numeric setting.
+  Transforms validate current data; the startup thunk verifies the user.
   The old `happy-marketplace.product-limit` key is
   ignored, not migrated; the new format starts at 20 as agreed.
-  Validated session/user-cart restoration remains future work.
+  Isolated browser restart checks pass; storage-failure handling remains pending.
 - Restore login on refresh and resolve the user's cart/role before exposing
   protected UI. Validate stored session data and fetch the matching user before
   exposing it. Expiration handling is intentionally omitted for this demo.
@@ -359,8 +392,10 @@ extend it, not rebuild the shell by default.
   and clears the active cart view. Preserve stored per-user carts.
 - The reducer accepts only integer committed limits from 10 to 20 and rejects
   invalid updates with a RangeError. Missing saved settings use the initial 20.
-  Validation on restoration and explicit persistence-failure handling remain
-  pending; do not assume reducer validation also checks rehydrated state.
+  The settings transform validates rehydration separately. Invalid saved values
+  automatically become 20, including for guests. There is no warning flag or
+  reset action; recovery does not show a UI message.
+  Storage exceptions remain pending Step 8.
 - Admin is visible/accessible only to ID 1; settings actions also check that role.
 - Route guards and guarded actions must accompany hidden/disabled UI controls.
   Client-side roles are demo restrictions, not a secure backend boundary.
@@ -370,14 +405,16 @@ extend it, not rebuild the shell by default.
 
 ## 8. Verification boundaries
 
-`npm test` runs eight native Node auth/access tests; no extra framework is installed.
+`npm test` runs sixteen native Node auth/access/cart/persistence tests; no extra framework is installed.
 They cover success, safe failures, retry, mapped identity, credential exclusion,
 duplicate requests, logout/newer-request ordering, and unauthorized direct
 cart/settings actions. 6A browser checks also cover menus, route guards, guest
 dialog/focus, Logout, and drawer breakpoint cleanup. Verify limits, restoration,
 malformed storage, invalid updates, and storage failures when changing settings.
-Normal persistence has been browser-checked; the removed restoration/error
-safeguards must not be counted as current functionality.
+Step 7A browser checks cover delayed startup, Retry, hidden unchecked identity,
+retained invalid carts, automatic setting reset, Logout, and fresh login.
+Combined desktop/mobile and isolated browser process restart checks also pass.
+Keyboard/focus work is deferred; browser storage/JSON failures remain Step 8.
 
 Test reducers/selectors and async outcomes, not MUI or React internals.
 Cover rounding thresholds, quantities/money, auth transitions, slider limits,

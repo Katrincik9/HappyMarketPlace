@@ -9,7 +9,7 @@ import { MAX_PRODUCT_LIMIT, MIN_PRODUCT_LIMIT } from '../constants/productLimit'
 
 function AdminPage() {
   const dispatch = useAppDispatch();
-  const productLimit = useAppSelector((state) => state.settings);
+  const productLimit = useAppSelector(state => state.settings);
   const [draftLimit, setDraftLimit] = useState(productLimit);
 
   return (

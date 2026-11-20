@@ -6,7 +6,7 @@ import './ProductsPage.css';
 import './Pages.css';
 
 function ProductsPage() {
-  const productLimit = useAppSelector((state) => state.settings);
+  const productLimit = useAppSelector(state => state.settings);
   return (
     <section>
       <Typography component="h1" variant="h5" id="products-title" className="section-heading">

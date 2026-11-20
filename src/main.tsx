@@ -10,6 +10,7 @@ import './index.css';
 import App from './App.tsx';
 import theme from './theme';
 import { persistor, store } from './store/store';
+import { restoreSession } from './store/authSlice';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -18,7 +19,11 @@ createRoot(document.getElementById('root')!).render(
       <ThemeProvider theme={theme}>
         <CssBaseline />
         <Provider store={store}>
-          <PersistGate loading={null} persistor={persistor}>
+          <PersistGate
+            loading={null}
+            persistor={persistor}
+            onBeforeLift={() => { void store.dispatch(restoreSession()); }}
+          >
             <BrowserRouter useTransitions={false}>
               <App />
             </BrowserRouter>

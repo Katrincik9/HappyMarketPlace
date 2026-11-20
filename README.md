@@ -11,7 +11,7 @@ Redux login/logout, the ID 1 admin selector, and real Account form submission.
 **Step 6A** adds role-aware menus, username display, Logout, protected
 routes/actions, and the guest login dialog.
 Read the [implemented steps](docs/PHASE_5_1_FEATURE_PLAN.md) and
-[proposed Step 6 plan](docs/PHASE_5_1_STEP_6_PLAN.md). See the
+[completed Step 7 notes](docs/PHASE_5_1_STEP_7_PLAN.md). See the
 [future login steps](docs/PHASE_5_1_FUTURE_STEPS.md) for what comes later.
 
 ## Current progress
@@ -32,14 +32,20 @@ Read the [implemented steps](docs/PHASE_5_1_FEATURE_PLAN.md) and
   local storage and restored before rendering. The default is 20.
 
 Guests cannot open or change Cart; Add to cart opens a Cancel/Log in dialog.
-Signed-in accounts still share the preview cart until 6B/6C. Current redux-persist configuration saves
-auth, cart, and settings without filtering; this is not validated session
-restoration or user-owned cart saving. Form fields are not persisted.
+Each signed-in account has its own local cart, keyed by user ID. Logout hides
+it without deleting it. Guest and cross-user mutations are rejected.
+Redux-persist saves only the session, user carts, and shared limit. Current-format
+transforms check saved data; session restoration verifies the user before
+protected access. Account handles restoration failures with Retry or Sign in;
+normal verification has no alert. Invalid carts stay saved but unavailable, with
+an error only on Cart. Invalid saved limits automatically reset to 20 without a UI warning.
+Form fields and temporary auth fields are not persisted.
 Buy has no checkout action. Only ID 1 can open Admin or change the shared limit.
-Per-user local carts, safe persistence, and products API integration remain pending.
+Step 7 includes verified browser process restart and combined desktop/mobile checks.
+Keyboard/focus work is deferred. Storage failure handling and products API integration remain pending.
 
-The next plan keeps one local cart per user ID, with no cart API requests or
-separate cart ID. Login, user lookup, and products use the API.
+There are no cart API requests or separate cart IDs. Login and user lookup use
+the API; products API integration comes later.
 Settings stay shared across accounts in this
 browser; login should last until Logout. These later steps are not complete.
 Detailed progress and remaining requirements are tracked in the
@@ -77,7 +83,7 @@ while the URL remains `/account`. Logout returns to Products.
 | `npm run build` | Type-check and create a production build |
 | `npm run preview` | Serve the production build locally after building |
 
-Eight auth/access tests use synthetic fixtures; no extra test framework is installed.
+Sixteen auth/access/cart/persistence tests use synthetic fixtures; no extra test framework is installed.
 
 ## Project documentation
 
