@@ -4,4 +4,25 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr));
     gap: 16px;
   }
+
+  .products-loading-message {
+    margin-bottom: 16px;
+  }
+
+  .products-skeleton-card {
+    min-width: 0;
+  }
+
+  .products-skeleton-details {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .products-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
 }

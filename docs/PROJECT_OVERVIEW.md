@@ -44,7 +44,8 @@ Current-format transforms validate saved data. PersistGate waits for storage;
 a separate thunk verifies a saved user before protected access.
 Browser process restart checks pass; storage failures remain pending.
 React Router handles URL navigation. Axios is installed and used by login/single-user
-services. No additional test framework is installed.
+services and mapped product requests connected through Redux to the catalogue.
+No additional test framework is installed.
 Redux Toolkit's default thunk middleware runs the sign-in flow;
 RTK Query is not the selected asynchronous approach.
 
@@ -110,11 +111,11 @@ RTK Query is not the selected asynchronous approach.
 | Foundation | MUI, Emotion, CSS layers, custom palette/type, CssBaseline | Final visual/browser acceptance |
 | Shell | Header, asset logo, footer, main container, responsive spacing | Full responsive regression pass |
 | Navigation | Router, role-aware desktop/mobile links, identity, Logout, protected Cart/Admin routes | Production-host verification, final acceptance |
-| Products | 20 local samples reusing four SVG illustrations, cards, ratings, limited fluid grid | API, request states, final browser acceptance |
-| Cart and login | Real login, guest dialog, owner-checked user carts; rows, quantities, totals; checked saved data and restored identity | Storage failures, final acceptance |
-| Admin | Integer 10-20 slider, saved shared limit, ID 1 menu/route/action checks, restored-limit validation/reset | Actual API limit |
-| State and requests | URL-owned navigation, user-keyed carts, mapped services, login/restore thunks, filtered/validated saved data | Products service/thunk, storage failures |
-| Validation | Sixteen auth/access/cart/persistence tests, lint/build, delayed startup/Retry/invalid-data desktop/mobile and browser restart checks | Deferred keyboard/focus work, storage exception tests, final acceptance |
+| Products | API catalogue, mapped service/thunk, cards/ratings/grid, Skeletons, local error/Retry and empty UI; contained images, local failed-image placeholder, long-text wrapping; agreed final browser matrix verified | Deferred keyboard/focus and broader accessibility acceptance |
+| Cart and login | Real login, guest dialog, owner-checked API-only carts; controls/totals; original snapshots preserved on refetch and limit changes; compact saving, account separation, catalogue failure, refresh/restart, invalid-data retention, and failed-image controls verified | Storage failures, broader accessibility acceptance |
+| Admin | Integer 10-20 slider, saved shared limit, ID 1 guards; pointer draft/commit and no background fetch verified; Products uses committed limits without changing cart snapshots | Broader accessibility acceptance |
+| State and requests | URL-owned navigation, local carts, mapped services/thunks, effect-owned product requests/Retry/abort guards, filtered/validated saved data | Storage failures, remaining edge-case acceptance |
+| Validation | All 31 tests and lint/build pass; products/cart Steps 1-10 agreed browser checks; production-preview real content/errors/Retry; image failures, rating thresholds, responsive/drawer checks; combined journey and isolated browser process restart | Deferred keyboard/focus and broader accessibility work, storage exception tests, production-host verification |
 
 ### Deliberate UI changes and requirement gaps
 
@@ -146,14 +147,26 @@ RTK Query is not the selected asynchronous approach.
   setting, show 20 products. The former manual-storage format is ignored; the
   switch to redux-persist intentionally starts at 20 without migrating that value.
   The settings reducer rejects invalid committed limits with a RangeError.
-  Settings runtime state holds only `limit`, while storage keeps the numeric
-  limit. Invalid saved limits automatically become and save back as 20, without
+  Settings runtime state and storage both hold the numeric limit.
+  Invalid saved limits automatically become and save back as 20, without
   a UI warning or reset button. Missing data also uses 20.
   Valid setting changes still require ID 1;
   automatic recovery also works for guests.
   Cart snapshots are unaffected by changes to the catalogue limit.
+- Products requests run while that page is mounted. Returning from Admin uses
+  the latest committed limit; Admin itself makes no product requests.
+  Initial/replacement loading uses Skeletons, failure uses a page-local
+  Alert/Retry, and successful `[]` shows "No products are available right now."
+  The mock catalogue and its illustrations are removed, with no sample fallback.
+  The user confirmed no saved sample carts need preserving; cart behavior and
+  saved formats remain unchanged, without cleanup, migration, or source IDs.
 - Cards display rounded stars, the original numeric rate, and review count in
   parentheses. Star rounding does not change the displayed numeric rate.
+- Catalogue images fit a bounded area without stretching or cropping. A failed
+  image shows Image unavailable in catalogue/cart without disabling the product
+  or changing its saved URL. Long real text can wrap instead of being clipped.
+  Step 10 verifies 3.4/3.5 star rounding and the agreed products/cart browser
+  matrix, including real production-preview content and image failures.
 - USD is confirmed; keep the existing en-US preview formatting unless changed.
 - The guest link is labeled Login in both menus, keeping `/account` as the URL.
   Signed-in menus show username/Logout instead. Desktop identity is an outlined
@@ -208,9 +221,10 @@ editing are now explicitly requested cart features.
 
 ## Next milestone
 
-Local cart ownership is delivered in the
-[Step 6 notes](PHASE_5_1_FEATURE_PLAN.md#step-6---navigation-guards-and-one-local-cart-per-user).
-Read the [completed Step 7 notes](PHASE_5_1_STEP_7_PLAN.md), then discuss Step 8
-before more implementation.
+Products/cart Steps 1-10 and their agreed acceptance are delivered in the
+[products/cart plan](PHASE_5_1_2_PRODUCTS_CART_PLAN.md).
+Discuss separate 5.1.1 Step 8 storage-failure handling before implementing it.
+Production-host verification and deferred keyboard/focus and broader
+accessibility work also remain open.
 Implement only the next agreed step. The [roadmap](IMPLEMENTATION_PHASES.md)
 keeps the later work.

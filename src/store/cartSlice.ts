@@ -46,10 +46,14 @@ const cartSlice = createSlice({
 
     decreaseQuantity(state, { payload: { userId, productId } }: PayloadAction<CartProduct>) {
       const items = state.byUserId[userId];
-      const item = items?.find(item => item.id === productId);
-      if (item && item.quantity > 1) {
+      if (!items) return;
+
+      const item = items.find(item => item.id === productId);
+      if (!item) return;
+      
+      if (item.quantity > 1) {
         item.quantity -= 1;
-      } else if (items) {
+      } else {
         state.byUserId[userId] = items.filter(item => item.id !== productId);
       }
     },

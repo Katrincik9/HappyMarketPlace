@@ -97,16 +97,22 @@ Do not add product or authentication behavior to finish this phase.
 
 ### 2.3 Catalogue states, without network requests yet
 
-- [ ] Create a loading skeleton matching the card layout.
-- [ ] Create an error state with an explicit Retry callback.
-- [ ] Create an intentional empty-catalogue state distinct from request failure.
-- [ ] Provide a simple local development preview for each state; do not add fake
-  production failures or network code to demonstrate them.
+- [x] Create a loading skeleton matching the card layout.
+- [x] Create an error state with an explicit Retry callback.
+- [x] Create an intentional empty-catalogue state distinct from request failure.
+- [x] Agree to Skeletons only during initial/replacement requests, local
+  Alert/Retry, and "No products are available right now." for successful `[]`.
+- [x] Prepare page-local presentation without temporary development state or
+  preview controls.
+- [x] Check isolated loading/error/empty presentation at 300/390/768/1280px,
+  including 10/20 Skeleton counts, no overflow, one loading status, and Retry callback.
+- [ ] Connect to Redux and verify real request states in 5.1.2 Step 6.
 - [ ] Add focused tests for any nontrivial behavior introduced; choose minimal
   test tooling when needed rather than adding a broad suite preemptively.
 
-**Done when:** cards and all catalogue states are reviewable across sizes with
-mock data, and temporary requirement omissions are explicitly agreed.
+**Done when:** cards and catalogue presentation are prepared without simulated
+application state. Request-driven browser acceptance follows in 5.1.2 Step 6;
+keep that verification pending until connected.
 
 ## Phase 3 - Remaining page interfaces
 
@@ -287,21 +293,78 @@ startup/Retry/invalid-data/refresh/restart checks pass. No old-format migration 
 #### 5.1.2 Products, request states, and Admin-controlled API limits
 
 Read the [detailed products/cart implementation plan](PHASE_5_1_2_PRODUCTS_CART_PLAN.md).
-All steps are future work. It explains live products and their integration
+Steps 1-10 are implemented for the agreed scope, including first-request timing,
+API-only catalogue, request UI, Admin-controlled limits, and cancellation/race
+acceptance, API-only cart integration, and the combined catalogue/cart journey.
+Step 10 adds approved image presentation/fallback and final products/cart
+browser acceptance. Storage failures and deferred accessibility work remain separate.
+It explains live products and their integration
 with the local cart without duplicating 5.1.1 ownership or persistence.
 
-- [ ] Define a separate ApiProduct contract and mandatory validated Product mapping.
-- [ ] Implement the Axios products service and products thunk/slice/selectors.
-- [ ] Replace mock catalogue rendering with mapped API products.
-- [ ] Connect loading, visible error/Retry, successful empty, and normal states.
-- [ ] Use the restored committed limit in `/products?limit=<value>`.
-- [ ] Refetch on committed limit changes, not each slider draft update.
+- [x] Define a separate ApiProduct contract and mandatory validated Product mapping.
+- [x] Implement the Axios products service with limits and optional AbortSignal.
+- [x] Prepare page-local Skeletons, error/Retry, and successful-empty presentation,
+  without simulated application state; isolated responsive checks pass.
+- [x] Implement products thunk/slice/selectors with request-ID guards and abort handling.
+- [x] Replace mock catalogue rendering with mapped API products; remove unused mocks/illustrations.
+- [x] Connect loading, visible error/Retry, successful empty, and normal states.
+- [x] Use the restored committed limit in `/products?limit=<value>`.
+- [x] Request the committed limit while Products is mounted, including after
+  returning from Admin; never fetch for slider drafts or in the background on Admin.
 - [x] Validate restored limits and automatically recover invalid saved settings to 20 (7A).
-- [ ] Cancel obsolete requests and guard against stale responses in reducers.
-- [ ] Preserve guest/authenticated product actions from 5.1.1.
-- [ ] Preserve cart snapshots when products disappear from the catalogue.
-- [ ] Test mapping/request failures, cancellation, stale responses, actual limit
+- [x] Verify Step 4 settings prerequisites without adding duplicate state:
+  numeric default/restoration, valid/invalid updates, existing gate and whitelist.
+- [x] Verify registered product state is excluded from saved data during
+  loading, success, and failure.
+- [x] Verify first-request timing, including public loading during saved-user lookup.
+- [x] Abort effect-owned requests on cleanup and keep reducer request-ID guards.
+- [x] Finish Step 7's remaining cancellation/ordering acceptance.
+- [x] Preserve guest/authenticated product actions from 5.1.1.
+- [x] Verify API-only cart additions, unchanged snapshots on refetch, local
+  quantity/removal controls, compact saving, and user separation (Step 8).
+- [x] Preserve cart snapshots when products disappear from the catalogue.
+- [x] Test mapping/request failures, cancellation, stale responses, actual limit
   parameters/counts, and real-content responsive layouts.
+- [x] Constrain catalogue images, show a local unavailable-image placeholder in
+  both card variants, and preserve saved URLs and cart behavior.
+- [x] Verify rating rounding, real-content wrapping, menu breakpoint cleanup,
+  and the final agreed products/cart matrix (Step 10).
+
+Steps 1-2 have six passing service tests for mapping, invalid/empty data,
+10/15/20 parameters, errors, and cancellation. Step 4 updates the older settings
+expectations to the current numeric state and checks default/invalid updates.
+Step 5 adds four thunk tests covering lifecycle, safe errors/retry, stale
+outcomes, and cancellation. Step 7 adds two more tests for old outcomes during
+newer loading and immediate same-limit abort/restart. Step 8 adds two API-cart
+integration tests. Step 9 adds one combined catalogue/cart test.
+All 31 tests and lint/build
+pass. An isolated
+browser check confirms products are not persisted by the registered store.
+Step 6 browser checks cover actual 10/15/20 parameters, delayed/replacement
+Skeletons, failure/Retry/empty, saved/missing/invalid limits, Admin draft/commit
+without background fetch, pending identity verification, and unchanged cart
+snapshots/quantities/totals. An unmocked request returned ten real products.
+API-backed cards fit at 300/390/768/1280px. Step 7 browser checks verify actual
+signal cancellation, return/Retry cleanup, development StrictMode replacement,
+network-error UI, unchanged cart data, and plain/unpersisted request state.
+Step 8 browser checks cover clean API-only additions, exact totals, all cart
+controls, unchanged original snapshots after a changed API response, compact
+saved JSON, and A -> B -> A account switching. No cart/detail requests or new
+cart infrastructure were added. Legacy demo-cart handling remains out of scope.
+Step 9 verifies a real 20 -> 10 catalogue difference, unchanged hidden snapshots,
+exact totals, a failed catalogue request, account switching, verified refresh,
+and an actual isolated browser process restart. Invalid owners and raw invalid
+collections stay retained with Cart-local errors; another valid owner still
+works. No application-code fix was required for Steps 8-9.
+Step 10 constrains catalogue images, handles failed images locally without
+rewriting saved URLs, and fixes a demonstrated clipped real description.
+Production-preview checks cover real 20-product layouts and HTTP/network/
+mapping/actual timeout errors with Retry, empty results, and restored limits.
+Browser checks also cover 3.4/3.5 star rounding, failed-image cart controls,
+exact totals, delayed verification, invalid-cart retention, non-admin guards,
+Admin draft/commit boundaries, replacement Skeletons, and cleanup.
+Keyboard/focus, broader accessibility, production-host verification, and
+5.1.1 Step 8 storage failures remain pending.
 
 **Done when:** live products, request UI, and Admin-controlled API limits work
 without breaking authentication, cart ownership, or totals.
@@ -312,15 +375,16 @@ without breaking authentication, cart ownership, or totals.
 - [x] Persist committed slider changes through redux-persist.
 - [x] Validate restored limits and automatically reset invalid data to 20 without a UI warning (Step 7).
 - [ ] Handle storage read/write/JSON failures (Step 8).
-- [ ] Refetch with the committed integer using `/products?limit=<value>`.
-- [ ] Avoid one request per drag movement.
-- [ ] Ignore stale responses or cancel superseded work without false error UI.
-- [ ] Make refresh restore the selected limit and use it in the first request.
+- [x] Request the committed integer using `/products?limit=<value>` on Products.
+- [x] Avoid requests during Admin dragging or while Products is unmounted.
+- [x] Ignore stale responses or cancel superseded work without false error UI.
+- [x] Make refresh restore the selected limit and use it in the first request.
 - [x] Keep admin menu/routes and dispatched setting changes guarded (6A).
-- [ ] Add persistent automated tests for limits, invalid data, and storage failures.
+- [x] Add persistent automated tests for limits and invalid saved data.
+- [ ] Add storage-failure tests after 5.1.1 Step 8 defines and implements handling.
 - [x] Browser-check persistence and boundaries through DOM events.
-- [ ] Verify the actual network URL/params, not just displayed product count.
-- [ ] Add a product to cart, lower the catalogue limit to hide it, and verify
+- [x] Verify the actual network URL/params, not just displayed product count.
+- [x] Add a product to cart, lower the catalogue limit to hide it, and verify
   the cart still shows correct data/quantity/total.
 
 **Done when:** the setting survives refresh, drives the actual request, and cannot
@@ -331,8 +395,9 @@ corrupt catalogue state or remove existing cart items.
 Run focused checks throughout prior phases; this is the final cross-feature pass.
 
 - [x] Establish `npm test` using Node's built-in runner for focused auth tests.
-- [ ] Cover 3.4 -> 3 and 3.5 -> 4 stars while preserving original numeric rates.
-- [ ] Cover quantities, monetary totals, empty cart, and the agreed cart lifetime.
+- [x] Browser-check 3.4 -> 3 and 3.5 -> 4 stars while preserving original numeric rates.
+- [x] Cover quantities, monetary totals, empty cart, and the agreed cart lifetime
+  through the native suite and 5.1.2 Steps 8-10 browser checks.
 - [ ] Cover login failure/success, restored session, logout, and admin access.
 - [ ] Verify admin choice remains stable after refresh/logout and per-user saved
   carts never appear for a different account or an anonymous user.

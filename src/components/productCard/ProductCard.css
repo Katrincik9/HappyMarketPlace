@@ -5,8 +5,17 @@
   }
 
   .product-image {
+    height: 200px;
     padding: 20px;
     background: #eef3ed;
+    object-fit: contain;
+  }
+
+  .product-image--unavailable {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
   }
 
   .product-details {
@@ -35,6 +44,14 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .product-title,
+  .product-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
 
   .product-price {

@@ -2,7 +2,7 @@
 
 A mobile-first marketplace demo built with React, TypeScript, Vite, and Material UI.
 The project is being developed UI-first, with Redux powering cart behavior and
-the product-limit setting. Axios services now provide demo login/users requests
+the product-limit setting. Axios services provide products and demo login/users requests
 using [Fake Store API](https://fakestoreapi.com/). The Account form now uses
 Redux's sign-in thunk.
 
@@ -20,9 +20,10 @@ Read the [implemented steps](docs/PHASE_5_1_FEATURE_PLAN.md) and
 - Responsive header, logo, mobile/desktop navigation, and shared page layout.
 - React Router navigation for Products, Cart, Admin, and Account, including
   direct URLs, browser history, active links, and a Page not found screen.
-- Shared ProductCard with catalogue/cart variants and a responsive catalogue
-  grid using 20 local mock products. Cart cards stack in narrow containers and
-  use a side-by-side layout in wider containers.
+- Shared ProductCard with catalogue/cart variants and a responsive API-backed
+  catalogue. Cart cards stack in narrow containers and
+  use a side-by-side layout in wider containers. Catalogue images fit without
+  cropping; failed images show a local placeholder without changing saved URLs.
 - Account form using React Hook Form for required-field validation, with a
   password visibility toggle, real login, disabled pending controls, safe errors,
   field clearing, and a session-based Products redirect.
@@ -30,6 +31,10 @@ Read the [implemented steps](docs/PHASE_5_1_FEATURE_PLAN.md) and
   and a full USD total.
 - Admin slider controlling 10-20 visible products, saved by redux-persist in
   local storage and restored before rendering. The default is 20.
+- ProductsPage requests the committed limit on mount/return, with loading
+  Skeletons, local error/Retry, and a successful-empty message. Requests cancel
+  on cleanup; stale responses cannot overwrite newer results. No sample fallback
+  or Admin background request is used.
 
 Guests cannot open or change Cart; Add to cart opens a Cancel/Log in dialog.
 Each signed-in account has its own local cart, keyed by user ID. Logout hides
@@ -42,12 +47,17 @@ an error only on Cart. Invalid saved limits automatically reset to 20 without a 
 Form fields and temporary auth fields are not persisted.
 Buy has no checkout action. Only ID 1 can open Admin or change the shared limit.
 Step 7 includes verified browser process restart and combined desktop/mobile checks.
-Keyboard/focus work is deferred. Storage failure handling and products API integration remain pending.
+Products/cart Step 9 also verifies hidden catalogue snapshots, request failures,
+account switching, refresh/restart, and retained invalid cart data together.
+Products/cart Step 10 completes the approved image handling and browser
+acceptance, including rating thresholds and real-content responsive checks.
+Keyboard/focus and broader accessibility work remain deferred. Storage failure
+handling and production-host verification are still pending.
 
-There are no cart API requests or separate cart IDs. Login and user lookup use
-the API; products API integration comes later.
+There are no cart API requests or separate cart IDs. Products, login, and user
+lookup use the API.
 Settings stay shared across accounts in this
-browser; login should last until Logout. These later steps are not complete.
+browser; login lasts until Logout.
 Detailed progress and remaining requirements are tracked in the
 [implementation phases](docs/IMPLEMENTATION_PHASES.md).
 
@@ -79,11 +89,24 @@ while the URL remains `/account`. Logout returns to Products.
 | --- | --- |
 | `npm run dev` | Start the development server |
 | `npm run lint` | Check TypeScript/TSX with ESLint |
-| `npm test` | Run focused auth tests with Node's built-in runner |
+| `npm test` | Run focused auth/cart/persistence/products tests with Node's built-in runner |
 | `npm run build` | Type-check and create a production build |
 | `npm run preview` | Serve the production build locally after building |
 
-Sixteen auth/access/cart/persistence tests use synthetic fixtures; no extra test framework is installed.
+All 31 tests pass using synthetic fixtures; no extra test framework is installed.
+Lint/build pass. Step 6 browser checks cover request UI, limits, and unchanged
+cart behavior; an unmocked products request also succeeds.
+Step 7 additionally checks cancellation, late results, Retry cleanup, and
+development StrictMode replacement without changing application behavior.
+Step 8 verifies clean API-only cart additions, controls, snapshot preservation,
+compact saving, and account separation without migration or new cart infrastructure.
+Step 9 combines limit changes, failures, account switching, refresh, a real
+isolated browser process restart, and invalid-data retention. No application
+change was needed for Steps 8-9.
+Step 10 checks the production build with all 20 real products, local errors and
+Retry (including an actual timeout), image failures, rating rounding, cart
+controls, Admin boundaries, responsive layouts, and drawer cleanup.
+Existing bundle-size and persistence/selector warnings remain.
 
 ## Project documentation
 
@@ -92,4 +115,6 @@ Sixteen auth/access/cart/persistence tests use synthetic fixtures; no extra test
   service boundaries, and responsive design guidance.
 - [Implementation phases](docs/IMPLEMENTATION_PHASES.md): completed work,
   remaining steps, and acceptance criteria.
+- [Products/cart plan](docs/PHASE_5_1_2_PRODUCTS_CART_PLAN.md): delivered Steps 1-10,
+  verification details, and remaining work.
 - [Agent instructions](AGENTS.md): required context and plan-before-implementation workflow.

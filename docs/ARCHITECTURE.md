@@ -10,6 +10,12 @@
 - [validation.ts](../src/services/validation.ts): small checks used by the identity helpers.
 - [apiClient.ts](../src/services/api/apiClient.ts): shared Axios address and timeout.
 - [authApi.ts](../src/services/api/authApi.ts): login/single-user requests and mandatory mapping.
+- [productsApi.ts](../src/services/api/productsApi.ts): implemented 5.1.2 Steps 1-2;
+  checked product-list requests and mandatory mapping, now called by the
+  Step 5 thunk, dispatched by ProductsPage since Step 6.
+- [productsSlice.ts](../src/store/productsSlice.ts): implemented 5.1.2 Step 5;
+  registered products state, abortable thunk, safe errors, request-ID guards, and
+  selectors. ProductsPage owns request dispatch and cleanup.
 - [authSlice.ts](../src/store/authSlice.ts): auth state, login/logout actions,
   sign-in thunk, safe errors, request-ID checks, and `selectIsAdmin`.
 
@@ -74,17 +80,17 @@ src/
   App.tsx                         shared layout and Routes
   main.tsx                        styling/theme/Redux providers, PersistGate, BrowserRouter
   theme.ts                        MUI design defaults
-  assets/                         logo and sample product SVGs
+  assets/                         logo
   components/                     reusable UI components only
     header/                       Header, DesktopNavigation, MobileNavigation
     productCard/                  shared catalogue/cart ProductCard and container-query CSS
   pages/                          ProductsPage, CartPage, LoginPage, AdminPage, and page styles
-  constants/                      mockProducts and navigationItems
+  constants/                      navigationItems and product-limit constants
   hooks/                          typed Redux hooks and shared menu behavior
   types/                          navigation types; Product and CartItem in productTypes
-  store/                          Redux store, auth/cart/settings slices, redux-persist config
+  store/                          Redux store, products/auth/cart/settings slices, redux-persist config
   services/                       currency, token identity, and validation helpers
-    api/                          shared Axios client; login/single-user requests and mapping
+    api/                          shared Axios client; products/login/single-user requests and mapping
 ```
 
 ### Current UI communication
@@ -108,14 +114,24 @@ src/
 - Mobile navigation owns `menuOpen`. Desktop switching unmounts the drawer,
   resetting its state. 6A browser checks verified drawer closure, released
   scroll lock/backdrop, and closed state when returning to mobile.
-- ProductsPage maps the first `settings.limit` samples to `ProductCard`
-  props. There are 20 distinct mock entries reusing four local illustrations.
+- ProductsPage selects products request state and the numeric `state.settings`.
+  One effect dispatches `loadProducts(limit)` on mount, limit change, or Retry;
+  cleanup aborts that request. Only the current limit's result renders.
+  Loading shows Skeletons, failure shows local Alert/Retry, successful `[]`
+  shows the empty message, and success maps API Products to ProductCard.
+  Idle or mismatched-limit state shows the page shell, not stale cards.
+  The mock catalogue and unused sample illustrations are removed.
+  Step 7 verifies cleanup/Retry and development StrictMode replay: aborting an
+  old attempt does not block or overwrite its replacement. No loading-only
+  duplicate-request guard, controller state, or extra request layer was added.
+- Admin commits settings only; no products request runs while Products is
+  unmounted. Returning to Products requests the latest committed limit.
 - AdminPage owns the slider draft. Slider `onChange` updates only the local
   preview; `onChangeCommitted` dispatches integer changes on release or committed
   keyboard input, rather than persisting every drag update.
   redux-persist wraps the combined root reducer with an auth/cart/settings whitelist;
   reducers never access storage. PersistGate waits for saved data before the
-  first app render, not for the user lookup. Settings runtime state is `{ limit }`;
+  first app render, not for the user lookup. Settings runtime state is a number;
   storage keeps a number. The transform replaces invalid saved limits with 20
   before pages render. Redux Persist saves the corrected number without a UI
   warning or reset button. Invalid-data diagnostics stay in the console.
@@ -157,6 +173,16 @@ src/
   The `cart` variant receives a CartItem snapshot and dispatches quantity/removal
   actions. Image, category, title, and unit-price markup are shared; cart items
   do   not need catalogue-only fields. CartPage selects items and the derived total.
+  Step 8 verifies this path using clean API-only carts. Adding a product again
+  after a changed API response increases quantity without rewriting the original
+  snapshot. API IDs and per-user keys are unchanged; there is no migration,
+  cleanup, product-source identifier, or new cart service/thunk.
+  Step 9 verifies that lower catalogue limits and failed product requests leave
+  cart snapshots/quantities/totals unchanged across logout, account switching,
+  refresh, and an isolated browser process restart. Invalid saved owners or
+  collections stay retained with errors only on Cart; valid owners still work.
+  This adds verification, not new state or persistence boundaries. Storage
+  exceptions remain the separate pending 5.1.1 Step 8.
   An unavailable current cart shows an error there, without rendering empty-cart
   text, totals, or Buy. No saved cart data is deleted or changed.
 - ProductCard renders a single article root without a wrapper. The cart list
@@ -164,6 +190,14 @@ src/
   image and details in narrow containers and place them side by side in wider
   containers, independent of viewport width. The cart remains one item per list
   row, and catalogue cards remain vertical.
+  Catalogue images have a bounded area with `object-fit: contain`. ProductCard
+  tracks a failed image URL only in local component state and shows an Image
+  unavailable placeholder in the same area for either variant. It does not
+  rewrite the Product/CartItem URL or disable cart actions. Image alternative
+  text uses the product title. Details can shrink and wrap long real content.
+  Step 10 browser checks cover both image HTTP/decode failures, rating rounding,
+  responsive layouts, and mobile-drawer cleanup; no new state/service boundary
+  was introduced.
 - Guest Add to cart opens the Cancel/Log in dialog without mutating state.
   Signed-in actions include the current session's user ID in their payload.
   `addItem` takes `{ userId, product }`; quantity/removal actions take
@@ -177,7 +211,7 @@ src/
 - `main.tsx` provides the Redux store. Cart stores only display snapshots,
   including Product's `price` in dollars, and quantities. It survives page
   changes and is saved under `cart.byUserId`. `selectCartItems` reads only the
-  current session's entry, returning a stable empty array for guests/new users.
+  current session's entry, returning an empty array for guests/new users.
   `selectCartTotal` derives that user's total. No active-cart copy is stored.
   The shared `calculateTotal` helper sums integer
   cents internally and returns dollars for both line subtotals and the cart
@@ -231,7 +265,7 @@ dependency as missing.
 | URL/current page | React Router | Supports refresh, links, history, and protected routes |
 | Drawer visibility | MobileNavigation local state | Temporary state used by one component |
 | Form fields, password visibility | Local component state | UI-only input state; never persist passwords |
-| Products/request status | Redux, planned | Shared data and asynchronous lifecycle |
+| Products/request status | Redux; page effect owns requests | Mapped items, safe errors, limit/request identity, guarded asynchronous lifecycle; not persisted |
 | Auth/token | Redux; only session saved | Runtime restoration candidate and request guards; API check before access |
 | Demo role | Derived auth selector | ID 1 menu, route, and setting-action checks |
 | Cart | Redux `byUserId`, saved locally | Current session selects the owner; total derived in cents |
@@ -276,7 +310,10 @@ as they emerge.
 
 ### Planned state shape
 
-- `products`: items, request status/error, request identity if used for stale guards.
+- `products` (implemented): items, status/error, request ID, and requested limit.
+  `loadProducts` uses createAsyncThunk and the service's AbortSignal. Pending
+  clears old data; only the latest request can finish the state transition.
+  Abort returns to idle without a failure message. This slice is not persisted.
 - `auth`: session token/user, status/error/request ID; derive rather than store role.
 - `cart` (implemented): `byUserId` maps user IDs to CartItem arrays. Entries are
   created on first addition. No cart ID or network request state is needed.
@@ -303,9 +340,9 @@ See the [implemented Step 6](PHASE_5_1_FEATURE_PLAN.md#step-6---navigation-guard
 for ownership checks and the [Step 7 notes](PHASE_5_1_STEP_7_PLAN.md)
 for implemented safe persistence.
 
-Products will use API-to-app mapping in 5.1.2. Add to cart then copies a compact
-snapshot from the mapped Product. Agree on handling old sample snapshots before
-switching catalogue sources; overlapping sample/API IDs do not prove identity.
+Products use API-to-app mapping. Add to cart copies a compact snapshot from the
+mapped Product. Before the live switch, the user confirmed that no saved sample
+carts need preserving; no cleanup, migration, or source-distinct IDs were added.
 Shared settings apply across accounts in this browser, not globally across devices.
 
 ## 5. API models versus application models
@@ -329,11 +366,16 @@ The confirmed admin policy is fixed user ID 1, replacing random selection. The
 role is derived from the resolved user ID; no selected admin ID is persisted.
 The demo role is frontend-assigned and cannot provide real authorization.
 
-The existing Product type is the application model. When product API integration
-is implemented, define an API response contract and explicitly map it to Product,
-including `rating.rate` and `rating.count`, even if the shapes match. Validate
-important response assumptions and keep mapping errors explicit. Product contracts
-and mapping remain planned; auth contracts and mapping are implemented.
+Product is the application model; the separate ApiProduct describes the backend.
+The implemented products service checks unknown data and explicitly copies only
+Product fields, including a fresh rating object. It rejects invalid records,
+duplicate IDs, and lists longer than the requested 10-20 limit with ResponseError.
+Empty and shorter valid lists succeed. Prices and ratings remain unformatted.
+`getProducts(limit, signal?)` uses the shared Axios client and forwards an optional
+built-in AbortSignal; errors and cancellation propagate to its caller. No
+controller is created by the service. Step 5's Redux products thunk supplies
+its signal and maps failures to safe state messages. Step 6 connects the page
+effect, prepared request UI, and Retry without changing auth contracts/mapping.
 
 ## 6. Styling and responsive decisions
 

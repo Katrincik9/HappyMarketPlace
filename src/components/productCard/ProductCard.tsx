@@ -28,16 +28,35 @@ export type ProductCardProps =
 
 function ProductCard(props: ProductCardProps) {
   const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const dispatch = useAppDispatch();
   const session = useAppSelector(state => state.auth.session);
   const isRestoringSession = useAppSelector(state => state.auth.restoration.status !== 'idle');
   const isCartUnavailable = useAppSelector(selectCartUnavailable);
   const isCart = props.variant === 'cart';
   const displayedProduct = isCart ? props.item : props.product;
+  const isImageUnavailable = failedImageUrl === displayedProduct.image;
 
   return (
     <Card component="article" variant="outlined" className={`product-card product-card--${props.variant}`}>
-      <CardMedia component="img" image={displayedProduct.image} className="product-image" />
+      {isImageUnavailable ? (
+        <Typography
+          component="div"
+          variant="body2"
+          color="text.secondary"
+          className="product-image product-image--unavailable"
+          role="img"
+        >
+          Image unavailable
+        </Typography>
+      ) : (
+        <CardMedia
+          component="img"
+          image={displayedProduct.image}
+          className="product-image"
+          onError={() => setFailedImageUrl(displayedProduct.image)}
+        />
+      )}
       <CardContent className="product-details">
         <Typography variant="body2" className="product-category">
           {displayedProduct.category}
@@ -52,7 +71,7 @@ function ProductCard(props: ProductCardProps) {
               <Typography variant="body2">{props.product.rating.rate}</Typography>
               <Typography variant="body2">({props.product.rating.count})</Typography>
             </div>
-            <Typography component="p" variant="body2" color="text.secondary">
+            <Typography component="p" variant="body2" color="text.secondary" className="product-description">
               {props.product.description}
             </Typography>
           </>
