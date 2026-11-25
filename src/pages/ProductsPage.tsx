@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -6,8 +5,7 @@ import CardContent from '@mui/material/CardContent';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import ProductCard from '../components/productCard/ProductCard';
-import { useAppDispatch, useAppSelector } from '../hooks/useStore';
-import { loadProducts, selectProductsState } from '../store/productsSlice';
+import { useProducts } from '../hooks/useProducts';
 import './ProductsPage.css';
 import './Pages.css';
 
@@ -44,19 +42,9 @@ function ProductsError({ message, onRetry }: { message: string; onRetry: () => v
 }
 
 export default function ProductsPage() {
-  const dispatch = useAppDispatch();
-  const productLimit = useAppSelector(state => state.settings);
-  const { items, status, error, requestedLimit } = useAppSelector(selectProductsState);
-  const [retryCount, setRetryCount] = useState(0);
-  const isCurrentLimit = requestedLimit === productLimit;
-  const isLoading = isCurrentLimit && status === 'loading';
-  const hasError = isCurrentLimit && status === 'failed';
-  const hasLoaded = isCurrentLimit && status === 'succeeded';
-
-  useEffect(() => {
-    const request = dispatch(loadProducts(productLimit));
-    return () => request.abort();
-  }, [dispatch, productLimit, retryCount]);
+  const { items, limit: productLimit, isLoading, error, retry } = useProducts();
+  const hasError = error !== null;
+  const hasLoaded = !isLoading && !hasError;
 
   return (
     <section>
@@ -69,7 +57,7 @@ export default function ProductsPage() {
       {hasError && (
         <ProductsError
           message={error ?? 'Cannot load products. Please try again.'}
-          onRetry={() => setRetryCount(count => count + 1)}
+          onRetry={retry}
         />
       )}
 

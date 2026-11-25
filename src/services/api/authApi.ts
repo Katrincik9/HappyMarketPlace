@@ -19,22 +19,22 @@ function mapApiUser(value: unknown): AppUser {
   return { id: value.id, username: value.username };
 }
 
-export async function login(credentials: LoginCredentials) {
+export async function login(credentials: LoginCredentials, signal?: AbortSignal) {
   const request: ApiLoginRequest = {
     username: credentials.username,
     password: credentials.password,
   };
-  const { data } = await apiClient.post<unknown>('/auth/login', request);
+  const { data } = await apiClient.post<unknown>('/auth/login', request, { signal });
   if (!isApiLoginResponse(data)) {
     throw new ResponseError('The login response is invalid. Please try again.');
   }
   return { token: data.token };
 }
 
-export async function getUser(id: number): Promise<AppUser> {
+export async function getUser(id: number, signal?: AbortSignal): Promise<AppUser> {
   if (!isPositiveInteger(id)) {
     throw new ResponseError('The user ID is invalid.');
   }
-  const { data } = await apiClient.get<unknown>(`/users/${id}`);
+  const { data } = await apiClient.get<unknown>(`/users/${id}`, { signal });
   return mapApiUser(data);
 }

@@ -17,10 +17,11 @@ import Rating from '@mui/material/Rating';
 import Typography from '@mui/material/Typography';
 import { Link } from 'react-router';
 import { useAppDispatch, useAppSelector } from '../../hooks/useStore';
-import { addItem, decreaseQuantity, increaseQuantity, removeItem, selectCartUnavailable } from '../../store/cartSlice';
+import { addItem, decreaseQuantity, increaseQuantity, removeItem } from '../../store/cartSlice';
 import './ProductCard.css';
 import { calculateTotal, usdFormatter } from '../../services/currency';
 import type { CartItem, Product } from '../../types/productTypes';
+import { useAuthVerification } from '../../authentication/authVerificationContext';
 
 export type ProductCardProps =
   | { variant: 'catalogue'; product: Product }
@@ -30,9 +31,8 @@ function ProductCard(props: ProductCardProps) {
   const [loginDialogOpen, setLoginDialogOpen] = useState(false);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const dispatch = useAppDispatch();
-  const session = useAppSelector(state => state.auth.session);
-  const isRestoringSession = useAppSelector(state => state.auth.restoration.status !== 'idle');
-  const isCartUnavailable = useAppSelector(selectCartUnavailable);
+  const authenticatedUser = useAppSelector(state => state.auth);
+  const isCheckingSavedLogin = useAuthVerification().status !== 'idle';
   const isCart = props.variant === 'cart';
   const displayedProduct = isCart ? props.item : props.product;
   const isImageUnavailable = failedImageUrl === displayedProduct.image;
@@ -84,17 +84,17 @@ function ProductCard(props: ProductCardProps) {
         >
           {isCart && 'Unit price: '}{usdFormatter.format(displayedProduct.price)}
         </Typography>
-        {props.variant === 'cart' && session && (
+        {props.variant === 'cart' && authenticatedUser && (
           <div className="product-cart-controls">
             <div className="product-quantity" role="group">
               <IconButton
-                onClick={() => dispatch(decreaseQuantity({ userId: session.user.id, productId: displayedProduct.id }))}
+                onClick={() => dispatch(decreaseQuantity({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
               >
                 <RemoveIcon />
               </IconButton>
               <Typography component="span">{props.item.quantity}</Typography>
               <IconButton
-                onClick={() => dispatch(increaseQuantity({ userId: session.user.id, productId: displayedProduct.id }))}
+                onClick={() => dispatch(increaseQuantity({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
               >
                 <AddIcon />
               </IconButton>
@@ -104,7 +104,7 @@ function ProductCard(props: ProductCardProps) {
             </Typography>
             <IconButton
               color="error"
-              onClick={() => dispatch(removeItem({ userId: session.user.id, productId: displayedProduct.id }))}
+              onClick={() => dispatch(removeItem({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
             >
               <DeleteIcon />
             </IconButton>
@@ -115,11 +115,11 @@ function ProductCard(props: ProductCardProps) {
         <Button
           className="product-cart-button"
           variant="contained"
-          disabled={isRestoringSession || isCartUnavailable}
+          disabled={isCheckingSavedLogin}
           startIcon={<AddShoppingCartIcon />}
           onClick={() => {
-            if (!session) setLoginDialogOpen(true);
-            else dispatch(addItem({ userId: session.user.id, product: props.product }));
+            if (!authenticatedUser) setLoginDialogOpen(true);
+            else dispatch(addItem({ userId: authenticatedUser.id, product: props.product }));
           }}
         >
           Add to cart

@@ -11,22 +11,10 @@ export type Product = {
   };
 };
 
-export type ProductsState = {
-  items: Product[];
-  status: 'idle' | 'loading' | 'succeeded' | 'failed';
-  error: string | null;
-  requestId: string | null;
-  requestedLimit: number | null;
-};
-
 export type CartItem = Pick<Product, 'id' | 'title' | 'category' | 'image' | 'price'> & {
   quantity: number;
 };
 
 export type CartState = {
   byUserId: Partial<Record<number, CartItem[]>>;
-  recovery: {
-    unavailableByUserId: Record<string, unknown>;
-    invalidSavedCart: { value: unknown } | null;
-  };
 };

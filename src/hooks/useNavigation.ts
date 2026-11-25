@@ -1,14 +1,17 @@
 import { useNavigate } from 'react-router';
 import { navigationItems } from '../constants/navigationItems';
-import { selectIsAdmin, signOut } from '../store/authSlice';
-import { useAppDispatch, useAppSelector } from './useStore';
+import { selectIsAdmin } from '../store/authSlice';
+import { useAuthVerification } from '../authentication/authVerificationContext';
+import { useAppSelector } from './useStore';
 
 export function useNavigation() {
-  const dispatch = useAppDispatch();
+  const { reset } = useAuthVerification();
   const navigate = useNavigate();
-  const user = useAppSelector(state => state.auth.session?.user);
+
+  const authenticatedUser = useAppSelector(state => state.auth);
   const isAdmin = useAppSelector(selectIsAdmin);
-  const isLoggedIn = Boolean(user);
+  const isLoggedIn = authenticatedUser !== null;
+
   const items = navigationItems.filter(({ path }) => {
     if (path === '/account') return isLoggedIn === false;
     if (path === '/cart') return isLoggedIn;
@@ -18,8 +21,8 @@ export function useNavigation() {
 
   const onLogout = () => {
     navigate('/products', { replace: true });
-    dispatch(signOut());
+    reset();
   };
 
-  return { items, username: user?.username, onLogout };
+  return { items, username: authenticatedUser?.username, onLogout };
 }

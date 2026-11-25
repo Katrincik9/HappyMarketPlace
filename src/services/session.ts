@@ -1,5 +1,5 @@
-import type { AppUser, Session } from '../types/authTypes.ts';
-import { getUser } from './api/authApi.ts';
+import type { AppUser } from '../types/authTypes.ts';
+import { getUser as getUserFromApi } from './api/authApi.ts';
 import { isPositiveInteger, isRecord, ResponseError } from './validation.ts';
 
 export function readTokenIdentity(token: string): AppUser {
@@ -25,11 +25,11 @@ export function readTokenIdentity(token: string): AppUser {
   return { id: payload.sub, username: payload.user };
 }
 
-export async function resolveSession(token: string): Promise<Session> {
+export async function resolveSession(token: string, signal?: AbortSignal): Promise<AppUser> {
   const identity = readTokenIdentity(token);
-  const user = await getUser(identity.id);
+  const user = await getUserFromApi(identity.id, signal);
   if (user.id !== identity.id || user.username !== identity.username) {
     throw new ResponseError('The returned user does not match the token. Please sign in again.');
   }
-  return { token, user };
+  return user;
 }

@@ -39,12 +39,16 @@ The root [AGENTS.md](../AGENTS.md) is the coding-assistant entry point.
 - Plain CSS only; mobile-first rules and MUI CSS cascade layers.
 
 Redux Toolkit and React Redux power auth state, the cart, and the product-limit setting.
-Redux-persist whitelists auth/cart/settings and saves only approved fields.
+Redux-persist whitelists cart/settings. The saved cart field holds one active
+owner/items snapshot or null; Redux auth is not persisted. A separate token-storage
+helper owns the `happy-marketplace-token` key.
 Current-format transforms validate saved data. PersistGate waits for storage;
 a separate thunk verifies a saved user before protected access.
 Browser process restart checks pass; storage failures remain pending.
 React Router handles URL navigation. Axios is installed and used by login/single-user
 services and mapped product requests connected through Redux to the catalogue.
+Products calls its service directly from its request hook; the user-approved
+simplification removes a pass-through thunk, not Redux product storage.
 No additional test framework is installed.
 Redux Toolkit's default thunk middleware runs the sign-in flow;
 RTK Query is not the selected asynchronous approach.
@@ -114,8 +118,8 @@ RTK Query is not the selected asynchronous approach.
 | Products | API catalogue, mapped service/thunk, cards/ratings/grid, Skeletons, local error/Retry and empty UI; contained images, local failed-image placeholder, long-text wrapping; agreed final browser matrix verified | Deferred keyboard/focus and broader accessibility acceptance |
 | Cart and login | Real login, guest dialog, owner-checked API-only carts; controls/totals; original snapshots preserved on refetch and limit changes; compact saving, account separation, catalogue failure, refresh/restart, invalid-data retention, and failed-image controls verified | Storage failures, broader accessibility acceptance |
 | Admin | Integer 10-20 slider, saved shared limit, ID 1 guards; pointer draft/commit and no background fetch verified; Products uses committed limits without changing cart snapshots | Broader accessibility acceptance |
-| State and requests | URL-owned navigation, local carts, mapped services/thunks, effect-owned product requests/Retry/abort guards, filtered/validated saved data | Storage failures, remaining edge-case acceptance |
-| Validation | All 31 tests and lint/build pass; products/cart Steps 1-10 agreed browser checks; production-preview real content/errors/Retry; image failures, rating thresholds, responsive/drawer checks; combined journey and isolated browser process restart | Deferred keyboard/focus and broader accessibility work, storage exception tests, production-host verification |
+| State and requests | Redux holds verified session, user carts, products, committed limit; React hooks own request status/error/retry/cancel, with one shared verification owner; only token, carts, and limit are persisted | Storage failures, remaining edge-case acceptance |
+| Validation | All 26 current tests and lint/build pass; token-free Redux state/actions, separate token saving, failed token writes, logout/relogin, refresh, verification Retry/reset, and previous-format compatibility browser checks; products/cart Steps 1-10 earlier browser checks | Deferred keyboard/focus and broader accessibility work, full storage exception tests, production-host verification |
 
 ### Deliberate UI changes and requirement gaps
 
@@ -126,15 +130,42 @@ RTK Query is not the selected asynchronous approach.
   guests see Products/Login and the login-required dialog on Add to cart.
   Cart is hidden/protected for guests; Admin is restricted to ID 1.
   Step 6B now selects and changes only the signed-in user's cart.
-- Root persistence saves session, user-keyed carts, and the shared limit.
-  Temporary auth/form fields are not saved. The saved session is a candidate
-  until the user lookup succeeds. Cart/Admin wait without redirecting during
+- Root persistence saves one active `{ userId, items }` snapshot under
+  `cart`, plus the shared limit. Signed-out storage has `cart: null` and no
+  separate auth value. Redux retains all user carts until refresh/closing the app.
+  Login and logout rewrite the snapshot even without cart-item changes.
+  Logging in again in the same running app restores that user's memory cart;
+  refresh restores only the saved owner, and signed-out refresh loses all carts.
+  User details and hook/form request fields are not saved. Redux auth contains
+  only a verified `{ id, username }` value or null; tokens are excluded from Redux
+  state and action payloads, including restored actions. Products contains only product data. Loading,
+  success/failure, errors, retries, and cancellation belong to React hooks.
+  One AuthProvider shares token-verification state without adding it to Redux.
+  [tokenStorage](../src/services/tokenStorage.ts) reads/writes/removes the token
+  directly in its separate localStorage key. Login verifies the returned identity,
+  checks cancellation, saves the token, then dispatches only user data.
+  A failed token save rejects login. Verification rereads the token from storage;
+  React hooks track request state, not the token itself. Previous saved sessions
+  supply only their token, moved to the separate key when no current token exists;
+  the previous token/cart format restores only that
+  token owner's cart. Saved identity metadata is ignored. The new snapshot's
+  owner must match the token ID; it never establishes authenticated identity.
+  Cart/Admin wait without redirecting during
   checking; public Products remains visible with cart actions disabled.
   Failed verification offers Retry or Sign in on Account. Protected Cart/Admin
   URLs redirect there after a failed check. Login stays reachable during checking,
   with a normal spinner on Account and no technical verification alert.
-  Invalid carts stay saved but unavailable, with an error only on Cart;
-  recovery is undecided. Current-format validators are not
+  Verification checks current auth when its request finishes, without a store
+  subscription. If a user is already authenticated, it keeps that user and clears
+  the old verification UI.
+  Rejecting/resetting a saved token removes its key and writes a null cart even when Redux auth
+  was already null, fixing the earlier saved-token removal issue.
+  Invalid user carts and invalid user-ID entries are discarded on restoration;
+  valid owners remain intact. Invalid overall structures restore empty carts.
+  Discards log warnings without UI alerts. Redux keeps only `cart.byUserId`;
+  Redux Persist saves only the active owner's validated cart, with no recovery metadata or retained
+  rejected values. Users can add products to their empty cart normally.
+  Current-format validators are not
   old-format migration. Browser storage/JSON failure handling remains Step 8.
 - React Router replaces page-selection context. Routes are `/products`, `/cart`,
   `/admin`, and `/account`; `/` redirects to `/products`. Unknown URLs show a
@@ -153,10 +184,19 @@ RTK Query is not the selected asynchronous approach.
   Valid setting changes still require ID 1;
   automatic recovery also works for guests.
   Cart snapshots are unaffected by changes to the catalogue limit.
-- Products requests run while that page is mounted. Returning from Admin uses
-  the latest committed limit; Admin itself makes no product requests.
+- Products uses the latest committed limit. Same-limit visits reuse the last
+  successful result or share the running request; an empty result also counts as
+  successful. Different limits cancel outdated requests; Retry always fetches.
+  Failures are not cached. The cache keeps one result in memory, not storage.
+  Refresh starts fresh. An already-running request may finish after navigation
+  and update Redux; Admin itself never starts a product request.
   Initial/replacement loading uses Skeletons, failure uses a page-local
   Alert/Retry, and successful `[]` shows "No products are available right now."
+  The products hook uses separate loading/error values and a Retry counter;
+  its effect ignores local updates after cleanup. Shared request/cache logic
+  lives beside the hook, outside Redux request state; it commits only current
+  results. Existing Redux products remain while a replacement is loading, hidden
+  by Skeletons. The unused clear-products action is removed.
   The mock catalogue and its illustrations are removed, with no sample fallback.
   The user confirmed no saved sample carts need preserving; cart behavior and
   saved formats remain unchanged, without cleanup, migration, or source IDs.
@@ -178,8 +218,12 @@ RTK Query is not the selected asynchronous approach.
   usernames and passwords. Submission dispatches the sign-in thunk. Username, password, and
   Submit are disabled while checking; Submit text does not change. Failed
   requests clear both fields, show a safe error, and allow retry. A matching
-  session redirects to Products. Opening Login clears the previous request
-  error without cancelling an active attempt. Direct TextField registration and the existing
+  session redirects to Products. Leaving Login cancels its request and drops
+  the local error; returning starts fresh. Retry requires re-entered credentials,
+  not retained passwords. The login hook keeps only loading/error and its abort
+  controller, without subscribing to auth changes. The sign-in thunk checks
+  cancellation and stores the verified user; the slice contains no request state.
+  The page keeps the existing session/verification guards. Direct TextField registration and the existing
   password adornment are preserved. Passwords are never persisted.
 - Hero/intro copy, decorative placeholders, and the skip link were removed.
   Accessibility review remains a future acceptance task.
@@ -189,9 +233,10 @@ RTK Query is not the selected asynchronous approach.
 1. **Fixed admin:** user ID 1 is the demo admin. Other users log in as themselves.
    This replaces random selection and removes the need to fetch all users or
    persist an admin choice. Client-side roles are not backend authorization.
-2. **Session restoration:** keep users logged in after refresh. Persist the token
-   and minimum non-sensitive identity metadata needed for per-user carts; derive
-   admin status from whether the resolved user ID is 1. Never persist passwords.
+2. **Session restoration:** keep users logged in after refresh. Persist only the
+   token for authentication, decode its identity, and fetch the matching API
+   user before creating the in-memory session. Derive admin status from whether
+   that resolved user ID is 1. Never persist user details or passwords.
 3. **Cart lifetime:** keep one local cart per user ID, with no cart API requests
    or separate cart ID. Persist its product snapshots and quantities. Logout hides
    Cart, denies access/additions, and clears the active cart from view without

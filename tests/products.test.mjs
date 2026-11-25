@@ -5,16 +5,16 @@ import { AxiosError, CanceledError, isCancel } from 'axios';
 import { apiClient } from '../src/services/api/apiClient.ts';
 import { getProducts } from '../src/services/api/productsApi.ts';
 import { ResponseError } from '../src/services/validation.ts';
-import productsReducer, {
-  loadProducts, selectProducts, selectProductsState,
-} from '../src/store/productsSlice.ts';
-import authReducer, { initialAuthState, signOut } from '../src/store/authSlice.ts';
+import productsReducer from '../src/store/productsSlice.ts';
+import authReducer, { signOut } from '../src/store/authSlice.ts';
 import cartReducer, {
   addItem, decreaseQuantity, increaseQuantity, removeItem, selectCartItems, selectCartTotal,
 } from '../src/store/cartSlice.ts';
 import settingsReducer, { setProductLimit } from '../src/store/settingsSlice.ts';
 import { accessMiddleware } from '../src/store/accessMiddleware.ts';
-import { cartTransform, restoreCart } from '../src/store/persistence.ts';
+import { createSessionPersistence } from '../src/store/persistence.ts';
+import { saveToken } from '../src/services/tokenStorage.ts';
+import { mockTokenStorage } from './helpers/tokenStorage.mjs';
 
 const product = {
   id: 1,
@@ -27,6 +27,7 @@ const product = {
 };
 
 function setup(t, respond) {
+  mockTokenStorage(t);
   const previous = apiClient.defaults.adapter;
   const requests = [];
   apiClient.defaults.adapter = async config => {
@@ -38,14 +39,14 @@ function setup(t, respond) {
 }
 
 function createCartStore(userId, cart) {
+  if (userId !== undefined) {
+    saveToken(`header.${Buffer.from(JSON.stringify({ sub: userId, user: `api-user-${userId}` })).toString('base64url')}.signature`);
+  }
   return configureStore({
     reducer: { auth: authReducer, cart: cartReducer, settings: settingsReducer, products: productsReducer },
     preloadedState: {
-      auth: {
-        ...initialAuthState,
-        session: userId === undefined ? null : {
-          token: 'synthetic-token', user: { id: userId, username: `api-user-${userId}` },
-        },
+      auth: userId === undefined ? null : {
+        id: userId, username: `api-user-${userId}`,
       },
       ...(cart === undefined ? {} : { cart }),
     },
@@ -57,13 +58,12 @@ test('mapped API additions persist compact snapshots without repricing on a late
   let response = [{ ...product, extra: 'backend-only' }];
   const requests = setup(t, () => response);
   const store = createCartStore(2);
-  await store.dispatch(loadProducts(10));
-  const [mapped] = selectProducts(store.getState());
+  const [mapped] = await getProducts(10);
   store.dispatch(addItem({ userId: 2, product: mapped }));
   store.dispatch(addItem({ userId: 2, product: mapped }));
   response = [{ ...product, title: 'Updated API title', price: 99, image: 'https://example.com/updated.png' }];
-  await store.dispatch(loadProducts(10));
-  store.dispatch(addItem({ userId: 2, product: selectProducts(store.getState())[0] }));
+  const [updated] = await getProducts(10);
+  store.dispatch(addItem({ userId: 2, product: updated }));
 
   const snapshot = {
     id: product.id, title: product.title, category: product.category,
@@ -71,11 +71,11 @@ test('mapped API additions persist compact snapshots without repricing on a late
   };
   assert.deepEqual(selectCartItems(store.getState()), [snapshot]);
   assert.equal(selectCartTotal(store.getState()), 59.97);
-  const saved = cartTransform.in(store.getState().cart, 'cart', {});
-  assert.deepEqual(saved, { byUserId: { 2: [snapshot] } });
-  assert.deepEqual(restoreCart(JSON.parse(JSON.stringify(saved))), {
+  const persistence = createSessionPersistence();
+  const saved = persistence.cartTransform.in(store.getState().cart, 'cart', store.getState());
+  assert.deepEqual(saved, { userId: 2, items: [snapshot] });
+  assert.deepEqual(persistence.cartTransform.out(JSON.parse(JSON.stringify(saved)), 'cart', {}), {
     byUserId: { 2: [snapshot] },
-    recovery: { unavailableByUserId: {}, invalidSavedCart: null },
   });
   assert.deepEqual(requests.map(({ method, url }) => [method, url]), [
     ['get', '/products'], ['get', '/products'],
@@ -96,7 +96,7 @@ test('API cart mutations stay owner-checked and the same API ID is independent f
   ];
   for (const action of crossUser) {
     assert.throws(() => owner.dispatch(action), /only change your own cart/);
-    assert.equal(owner.getState().cart, original);
+    assert.equal(owner.getState().cart.byUserId, original.byUserId);
   }
   const guest = createCartStore(undefined, original);
   for (const action of crossUser) {
@@ -118,7 +118,7 @@ test('API cart mutations stay owner-checked and the same API ID is independent f
   assert.equal(other.getState().cart.byUserId[2], original.byUserId[2]);
   owner.dispatch(signOut());
   assert.deepEqual(selectCartItems(owner.getState()), []);
-  assert.equal(owner.getState().cart, original);
+  assert.equal(owner.getState().cart.byUserId, original.byUserId);
   assert.deepEqual(requests.map(({ method, url }) => [method, url]), [['get', '/products']]);
 });
 
@@ -132,34 +132,33 @@ test('a lower catalogue limit and request failure preserve hidden cart snapshots
     return catalogue.slice(0, config.params.limit);
   });
   const store = createCartStore(1);
-  await store.dispatch(loadProducts(store.getState().settings));
-  const full = selectProducts(store.getState());
+  const full = await getProducts(store.getState().settings);
   const smaller = await getProducts(10);
   const hidden = full.find(item => !smaller.some(visible => visible.id === item.id));
   assert.ok(hidden);
   for (let count = 0; count < 3; count++) store.dispatch(addItem({ userId: 1, product: hidden }));
   for (let count = 0; count < 2; count++) store.dispatch(addItem({ userId: 1, product: smaller[0] }));
   const original = store.getState().cart;
-  const saved = cartTransform.in(original, 'cart', {});
+  const persistence = createSessionPersistence();
+  const saved = persistence.cartTransform.in(original, 'cart', store.getState());
   assert.equal(selectCartTotal(store.getState()), 68.97);
 
   store.dispatch(setProductLimit(10));
-  await store.dispatch(loadProducts(store.getState().settings));
-  assert.equal(selectProducts(store.getState()).some(item => item.id === hidden.id), false);
+  const smallerResult = await getProducts(store.getState().settings);
+  assert.equal(smallerResult.some(item => item.id === hidden.id), false);
   assert.equal(store.getState().cart, original);
   assert.equal(selectCartTotal(store.getState()), 68.97);
   assert.deepEqual(selectCartItems(store.getState()).map(({ quantity }) => quantity), [3, 2]);
 
   fail = true;
-  await store.dispatch(loadProducts(store.getState().settings));
-  assert.equal(selectProductsState(store.getState()).status, 'failed');
+  await assert.rejects(getProducts(store.getState().settings), /Synthetic catalogue failure/);
   assert.equal(store.getState().cart, original);
   assert.equal(selectCartTotal(store.getState()), 68.97);
-  assert.deepEqual(cartTransform.in(store.getState().cart, 'cart', {}), saved);
-  assert.deepEqual(restoreCart(JSON.parse(JSON.stringify(saved))), original);
+  assert.deepEqual(persistence.cartTransform.in(store.getState().cart, 'cart', store.getState()), saved);
+  assert.deepEqual(persistence.cartTransform.out(JSON.parse(JSON.stringify(saved)), 'cart', {}), original);
   store.dispatch(signOut());
   assert.deepEqual(selectCartItems(store.getState()), []);
-  assert.equal(store.getState().cart, original);
+  assert.equal(store.getState().cart.byUserId, original.byUserId);
   assert.equal(store.getState().settings, 10);
   assert.deepEqual(requests.map(({ params }) => params.limit), [20, 10, 10, 10]);
 });
@@ -251,154 +250,4 @@ test('the optional signal reaches Axios and supports in-flight and pre-request c
   await assert.rejects(pending, isCancel);
   await assert.rejects(getProducts(10, controller.signal), isCancel);
   assert.equal(requests.length, 1);
-});
-
-test('products thunk loads mapped data and clears old cards during a replacement, including empty success', async t => {
-  let finish;
-  const requests = setup(t, () => new Promise(resolve => { finish = resolve; }));
-  const store = configureStore({ reducer: { products: productsReducer } });
-  for (const [limit, response] of [[10, [{ ...product, extra: true }]], [20, []]]) {
-    const request = store.dispatch(loadProducts(limit));
-    assert.deepEqual(selectProductsState(store.getState()), {
-      items: [], status: 'loading', error: null,
-      requestId: request.requestId, requestedLimit: limit,
-    });
-    assert.ok(requests.at(-1).signal instanceof AbortSignal);
-    finish(response);
-    await request;
-    assert.deepEqual(selectProductsState(store.getState()), {
-      items: response.length ? [product] : [], status: 'succeeded', error: null,
-      requestId: null, requestedLimit: limit,
-    });
-    assert.deepEqual(selectProducts(store.getState()), response.length ? [product] : []);
-  }
-});
-
-test('products thunk reports safe errors and a later attempt clears the error and can succeed', async t => {
-  let respond;
-  setup(t, () => respond());
-  const store = configureStore({ reducer: { products: productsReducer } });
-  for (const [error, message] of [
-    [new AxiosError('Private details', undefined, undefined, undefined, { status: 500 }),
-      'The products service is unavailable. Please try again.'],
-    [new AxiosError('Private details', 'ERR_NETWORK'),
-      'Cannot reach the products service. Please try again.'],
-    [new AxiosError('Private details', 'ECONNABORTED'),
-      'The request timed out. Please try again.'],
-    [new Error('Private details'), 'An unexpected products error occurred. Please try again.'],
-  ]) {
-    respond = () => { throw error; };
-    const result = await store.dispatch(loadProducts(10));
-    assert.equal(result.payload, message);
-    assert.deepEqual(selectProductsState(store.getState()), {
-      items: [], status: 'failed', error: message, requestId: null, requestedLimit: 10,
-    });
-    assert.equal(JSON.stringify(result).includes('Private details'), false);
-  }
-  respond = () => [null];
-  await store.dispatch(loadProducts(10));
-  assert.equal(selectProductsState(store.getState()).error,
-    'The product response is invalid. Please try again.');
-
-  let finish;
-  respond = () => new Promise(resolve => { finish = resolve; });
-  const retry = store.dispatch(loadProducts(15));
-  assert.equal(selectProductsState(store.getState()).status, 'loading');
-  assert.equal(selectProductsState(store.getState()).error, null);
-  finish([product]);
-  await retry;
-  assert.equal(selectProductsState(store.getState()).status, 'succeeded');
-  assert.deepEqual(selectProducts(store.getState()), [product]);
-});
-
-test('older products success or failure cannot replace a newer completed request', async t => {
-  const pending = new Map();
-  setup(t, config => new Promise((resolve, reject) => {
-    pending.set(config.params.limit, { resolve, reject });
-  }));
-  for (const failOlder of [false, true]) {
-    const store = configureStore({ reducer: { products: productsReducer } });
-    const older = store.dispatch(loadProducts(10));
-    const newer = store.dispatch(loadProducts(20));
-    pending.get(20).resolve([{ ...product, id: 2 }]);
-    await newer;
-    const completed = selectProductsState(store.getState());
-    if (failOlder) pending.get(10).reject(new Error('Old failure'));
-    else pending.get(10).resolve([product]);
-    await older;
-    assert.equal(selectProductsState(store.getState()), completed);
-    assert.deepEqual(selectProducts(store.getState()), [{ ...product, id: 2 }]);
-  }
-});
-
-test('older products success or failure cannot end a newer request that is still loading', async t => {
-  const pending = new Map();
-  setup(t, config => new Promise((resolve, reject) => {
-    pending.set(config.params.limit, { resolve, reject });
-  }));
-  for (const failOlder of [false, true]) {
-    const store = configureStore({ reducer: { products: productsReducer } });
-    const older = store.dispatch(loadProducts(10));
-    const newer = store.dispatch(loadProducts(20));
-    const loading = selectProductsState(store.getState());
-    if (failOlder) pending.get(10).reject(new Error('Old failure'));
-    else pending.get(10).resolve([product]);
-    await older;
-    assert.equal(selectProductsState(store.getState()), loading);
-    pending.get(20).resolve([{ ...product, id: 2 }]);
-    await newer;
-    assert.deepEqual(selectProducts(store.getState()), [{ ...product, id: 2 }]);
-    assert.equal(selectProductsState(store.getState()).requestedLimit, 20);
-    assert.equal(selectProductsState(store.getState()).status, 'succeeded');
-  }
-});
-
-test('immediate abort and same-limit restart survive abort rejection and late transport completion', async t => {
-  const pending = [];
-  setup(t, () => new Promise((resolve, reject) => { pending.push({ resolve, reject }); }));
-  for (const failOlder of [false, true]) {
-    const store = configureStore({ reducer: { products: productsReducer } });
-    const older = store.dispatch(loadProducts(10));
-    older.abort();
-    const replacement = store.dispatch(loadProducts(10));
-    const loading = selectProductsState(store.getState());
-    const aborted = await older;
-    assert.equal(aborted.meta.aborted, true);
-    assert.equal(selectProductsState(store.getState()), loading);
-    const oldTransport = pending.shift();
-    if (failOlder) oldTransport.reject(new Error('Late transport failure'));
-    else oldTransport.resolve([product]);
-    pending.shift().resolve([{ ...product, id: 2 }]);
-    await replacement;
-    assert.deepEqual(selectProductsState(store.getState()), {
-      items: [{ ...product, id: 2 }], status: 'succeeded', error: null,
-      requestId: null, requestedLimit: 10,
-    });
-  }
-});
-
-test('aborting products returns to idle, permits a replacement, and an older abort cannot clear it', async t => {
-  const pending = new Map();
-  setup(t, config => new Promise((resolve, reject) => {
-    pending.set(config.params.limit, resolve);
-    config.signal.addEventListener('abort', () => reject(new CanceledError()), { once: true });
-  }));
-  const store = configureStore({ reducer: { products: productsReducer } });
-  const first = store.dispatch(loadProducts(10));
-  first.abort();
-  const aborted = await first;
-  assert.equal(aborted.meta.aborted, true);
-  assert.deepEqual(selectProductsState(store.getState()), {
-    items: [], status: 'idle', error: null, requestId: null, requestedLimit: null,
-  });
-  const older = store.dispatch(loadProducts(10));
-  const newer = store.dispatch(loadProducts(20));
-  const loading = selectProductsState(store.getState());
-  older.abort();
-  await older;
-  assert.equal(selectProductsState(store.getState()), loading);
-  pending.get(20)([product]);
-  await newer;
-  assert.equal(selectProductsState(store.getState()).status, 'succeeded');
-  assert.equal(selectProductsState(store.getState()).requestedLimit, 20);
 });

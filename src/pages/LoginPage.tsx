@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import Button from '@mui/material/Button';
 import Alert from '@mui/material/Alert';
@@ -10,16 +10,17 @@ import Typography from '@mui/material/Typography';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { Navigate } from 'react-router';
-import { useAppDispatch, useAppSelector } from '../hooks/useStore';
-import { clearLoginError, restoreSession, signIn, signOut } from '../store/authSlice';
+import { useAppSelector } from '../hooks/useStore';
+import { useLogin } from '../hooks/useLogin';
+import { useAuthVerification } from '../authentication/authVerificationContext';
 import './Pages.css';
 import './LoginPage.css';
 
 function LoginPage() {
-  const dispatch = useAppDispatch();
-  const { session, status, error, restoration } = useAppSelector(state => state.auth);
-  const isLoggingIn = status === 'loading';
-  const isRestoringSession = restoration.status === 'pending' || restoration.status === 'checking';
+  const authenticatedUser = useAppSelector(state => state.auth);
+  const { isLoading: isLoggingIn, error, submit } = useLogin();
+  const savedLogin = useAuthVerification();
+  const isCheckingSavedLogin = savedLogin.status === 'checking';
   const [showPassword, setShowPassword] = useState(false);
   const { register, handleSubmit, reset, control, formState: { errors } } = useForm({
     defaultValues: {
@@ -32,39 +33,28 @@ function LoginPage() {
     name: ['username', 'password'],
   });
 
-  useEffect(() => {
-    dispatch(clearLoginError());
-  }, [dispatch]);
-
   const onSubmit = handleSubmit(async credentials => {
-    await dispatch(signIn(credentials));
+    await submit(credentials);
     reset();
   });
 
-  if (session) return <Navigate to="/products" replace />;
+  if (authenticatedUser) return <Navigate to="/products" replace />;
 
   return (
     <section className="login-panel">
       <Typography component="h1" variant="h5" className="section-heading">
         Your account
       </Typography>
-      {isRestoringSession && <CircularProgress />}
-      {restoration.status === 'failed' && (
+      {isCheckingSavedLogin && <CircularProgress />}
+      {savedLogin.status === 'failed' && (
         <Alert
           severity="error"
-          action={
-            <>
-              {restoration.candidate && (
-                <Button color="inherit" onClick={() => dispatch(restoreSession())}>Retry</Button>
-              )}
-              <Button color="inherit" onClick={() => dispatch(signOut())}>Sign in</Button>
-            </>
-          }
+          action={<Button color="inherit" onClick={savedLogin.reset}>Sign in</Button>}
         >
-          {restoration.error}
+          {savedLogin.error}
         </Alert>
       )}
-      {restoration.status === 'idle' && (
+      {savedLogin.status === 'idle' && (
       <form className="login-form" onSubmit={onSubmit} noValidate>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField

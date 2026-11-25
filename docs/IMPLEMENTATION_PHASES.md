@@ -28,7 +28,7 @@ proposed approach and wait for user approval. Work one agreed step at a time.
 | 3. Remaining interfaces | Account/cart/Admin routes; role-aware menus, guards, identity, Logout, guest dialog | Shared shell and UI conventions |
 | 4. Redux/local behavior | Cart store, actions, selectors, and hooks implemented early | Product/cart/settings UI contracts |
 | 5. API/auth | Steps 1-7 for agreed scope; keyboard/focus deferred, storage failures/final acceptance pending | Redux and agreed session/role policies |
-| 6. Admin integration | Local limit persistence implemented; API/auth integration pending | Admin UI, products thunk, settings/auth |
+| 6. Admin integration | Local limit persistence implemented; API/auth integration pending | Admin UI, products service/hook, settings/auth |
 | 7. Verification/polish | Incremental checks only; final pass pending | Relevant features implemented |
 
 **Current agreed step:** Step 6A menus, identity, Logout, route/action checks,
@@ -239,7 +239,7 @@ keep that verification pending until connected.
 - [x] Reject invalid/out-of-range/noninteger updates using explicit error behavior.
 - [x] Keep slider dragging local; no API integration until later phases.
 - [x] Replace manual product-limit storage/listener with redux-persist and PersistGate.
-- [x] Whitelist auth/cart/settings and save only session, snapshots, numeric limit.
+- [x] Whitelist auth/cart/settings and save only the token, snapshots, numeric limit.
   Temporary auth/form fields stay runtime-only (7A).
 - [x] Replace the shared preview cart with user-keyed snapshots. Persist only
   the current cart format directly; no old-format transform or migration.
@@ -273,22 +273,65 @@ Steps 1-7 are delivered for the agreed scope. Read the [implemented steps](PHASE
     logout/account switching and rejection tests pass.
 - [x] Step 7: Save/validate sessions and user-keyed local cart snapshots (agreed scope).
   - [x] 7A: Option A transforms, typed validators, whitelist and transient reset.
-  - [x] Group runtime cart validation metadata under `cart.recovery`, without changing saved data.
+  - [x] Token-only auth follow-up: save only token/null, keep the resolved user
+    in memory, and reuse the previous saved session's token without trusting its
+    user metadata. Cart/settings persistence remains unchanged.
+  - [x] Earlier delivery grouped cart validation metadata under `cart.recovery`;
+    superseded by the discard-on-restore follow-up below.
   - [x] 7B/7C: startup identity check, candidate/request guards,
     waiting routes, Account-local Retry/Sign in, Cart-local error, automatic saved-limit reset.
   - [x] Remove global saved-data alerts; normal verification uses no technical message.
   - [x] Actual isolated browser process close/reopen and combined desktop/mobile checks.
   - [ ] Deferred by user: keyboard/focus behavior after recovery actions.
+- [x] Request-state follow-up: Redux keeps only verified auth data; login and
+  shared token-verification hooks own loading/errors/retry/cancel. Keep token-only
+  saving and previous-session compatibility. Browser checks include logout after
+  verification failure and new login beating late verification.
+- [x] Keep the startup token-verification hook private inside AuthProvider, with
+  its explicitly typed context beside it in `src/providers`; reserve `src/hooks`
+  for reusable custom hooks. This move does not change restoration behavior.
+- [x] Login simplification: keep only loading/error and cancellation in `useLogin`,
+  without store subscriptions. Let `signIn` commit the verified user after an
+  abort check. Align token persistence with `AuthenticatedUser | null`; leave
+  the shared verification hook and saved format unchanged. Native/browser checks
+  cover cancellation in both API steps, resubmission, field reset, and refresh.
+- [x] Simplify the remaining hooks: verification checks current auth only when
+  the request finishes, without subscriptions. Products keeps separate
+  loading/error values and Retry, with effect-owned abort cleanup and no store
+  instance/request object. Browser checks cover old verification success/failure,
+  rapid limit changes, Retry/empty, StrictMode, and same-limit remounts.
+- [x] Fix the earlier token-removal issue: reset while auth is already null now
+  triggers a rewrite of the combined saved session to null.
+- [x] Cart simplification: remove recovery metadata, unavailable-cart checks,
+  and Cart alerts. Discard invalid user carts/user-ID entries during restoration;
+  retain valid owners, and restore empty carts for invalid overall structures.
+  Log discard warnings and save validated carts. All 23 native tests, lint/build,
+  and browser checks for clean persistence, additions, controls, refresh, and
+  mobile layout pass.
+- [x] Active-user persistence: save one token/owner/items snapshot and the limit,
+  not all Redux carts. Logout clears saved token/cart and Redux auth, preserving
+  memory carts. Login rewrites the saved snapshot even without item changes.
+  Restore only the saved owner after refresh; support the previous token/cart
+  format without trusting saved identity details. All 25 tests, lint/build, and
+  browser login/logout/relogin, refresh, verification Retry/reset, and mobile checks pass.
+- [x] User-only Redux auth: keep verified ID/username, not tokens. Save/read/remove
+  the token through its own localStorage helper; persisted carts contain only
+  owner/items. Verify identity and cancellation before saving the token and
+  dispatching user data. Move previous embedded tokens without trusting saved
+  identity metadata. All 26 tests, lint/build, and browser lifecycle/Retry/admin/
+  token-save-failure checks pass. Full storage failure handling remains Step 8.
 - [ ] Step 8: Handle storage failures.
 - [ ] Step 9: Add focused tests and update the docs.
 
-Root persistence saves only approved fields. Saved identity remains inactive
-until the user lookup succeeds. Invalid owner carts are retained but unavailable.
+Root persistence saves only approved fields. The saved token remains inactive
+until the user lookup succeeds. Invalid owner carts are discarded on restoration.
 Invalid saved limits automatically reset to 20 without a UI warning; storage exceptions remain Step 8.
 The revised plan uses one local cart per user ID, with no cart endpoint calls
 or separate cart ID. Authentication, user lookup, and products use the API.
-Steps 8-9 remain pending. Sixteen tests, lint/build, and desktop/mobile
-startup/Retry/invalid-data/refresh/restart checks pass. No old-format migration is included.
+Steps 8-9 remain pending. The current cross-feature suite has 26 passing tests;
+lint/build and hook lifecycle/browser checks pass. Earlier desktop/mobile
+startup/Retry/invalid-data/refresh/restart evidence remains recorded in Step 7.
+No old-cart-format migration is included.
 
 #### 5.1.2 Products, request states, and Admin-controlled API limits
 
@@ -305,19 +348,29 @@ with the local cart without duplicating 5.1.1 ownership or persistence.
 - [x] Implement the Axios products service with limits and optional AbortSignal.
 - [x] Prepare page-local Skeletons, error/Retry, and successful-empty presentation,
   without simulated application state; isolated responsive checks pass.
-- [x] Implement products thunk/slice/selectors with request-ID guards and abort handling.
+- [x] Implement products data slice/selectors; `useProducts` calls the service and
+  owns request state, current-result checks, Retry, and abort handling.
 - [x] Replace mock catalogue rendering with mapped API products; remove unused mocks/illustrations.
 - [x] Connect loading, visible error/Retry, successful empty, and normal states.
 - [x] Use the restored committed limit in `/products?limit=<value>`.
 - [x] Request the committed limit while Products is mounted, including after
-  returning from Admin; never fetch for slider drafts or in the background on Admin.
+  returning from Admin; never start a fetch for slider drafts or on Admin.
+  Matching successful results/running requests are now reused.
 - [x] Validate restored limits and automatically recover invalid saved settings to 20 (7A).
 - [x] Verify Step 4 settings prerequisites without adding duplicate state:
   numeric default/restoration, valid/invalid updates, existing gate and whitelist.
 - [x] Verify registered product state is excluded from saved data during
   loading, success, and failure.
 - [x] Verify first-request timing, including public loading during saved-user lookup.
-- [x] Abort effect-owned requests on cleanup and keep reducer request-ID guards.
+- [x] Earlier request cleanup aborted on unmount; superseded by shared requests
+  below. Outdated results still cannot overwrite current data.
+- [x] Same-limit reuse: one successful result and one shared pending request
+  outside Redux request state. Cache empty success, not failures; Retry bypasses
+  cache, changed limits abort outdated work, and refresh starts fresh. Navigation
+  allows already-running work to finish. Browser request-count checks cover
+  StrictMode, remounts, unmounted completion, empty/error/Retry, old success/failure,
+  rapid limit reversal, forced Retry, and unchanged cart data. Native tests,
+  lint/build, and mobile checks pass; no new test framework is added.
 - [x] Finish Step 7's remaining cancellation/ordering acceptance.
 - [x] Preserve guest/authenticated product actions from 5.1.1.
 - [x] Verify API-only cart additions, unchanged snapshots on refetch, local
@@ -333,12 +386,14 @@ with the local cart without duplicating 5.1.1 ownership or persistence.
 Steps 1-2 have six passing service tests for mapping, invalid/empty data,
 10/15/20 parameters, errors, and cancellation. Step 4 updates the older settings
 expectations to the current numeric state and checks default/invalid updates.
-Step 5 adds four thunk tests covering lifecycle, safe errors/retry, stale
-outcomes, and cancellation. Step 7 adds two more tests for old outcomes during
-newer loading and immediate same-limit abort/restart. Step 8 adds two API-cart
-integration tests. Step 9 adds one combined catalogue/cart test.
-All 31 tests and lint/build
-pass. An isolated
+The original Step 5/7 Redux lifecycle tests have been replaced after moving
+request state into hooks. The pass-through products thunk was then removed by
+user request. The current 22-test suite includes six products-service
+tests, three catalogue/cart tests,
+eight auth/access/cart tests, and five persistence tests. Browser checks now
+prove hook-local loading/errors/Retry/cancel, old success/failure ordering,
+20 -> 10 -> 20 replacement, same-limit restarts, and StrictMode replay.
+All current tests and lint/build pass. An isolated
 browser check confirms products are not persisted by the registered store.
 Step 6 browser checks cover actual 10/15/20 parameters, delayed/replacement
 Skeletons, failure/Retry/empty, saved/missing/invalid limits, Admin draft/commit
@@ -376,7 +431,8 @@ without breaking authentication, cart ownership, or totals.
 - [x] Validate restored limits and automatically reset invalid data to 20 without a UI warning (Step 7).
 - [ ] Handle storage read/write/JSON failures (Step 8).
 - [x] Request the committed integer using `/products?limit=<value>` on Products.
-- [x] Avoid requests during Admin dragging or while Products is unmounted.
+- [x] Avoid starting requests during Admin dragging or while Products is unmounted;
+  already-running shared requests may finish after navigation.
 - [x] Ignore stale responses or cancel superseded work without false error UI.
 - [x] Make refresh restore the selected limit and use it in the first request.
 - [x] Keep admin menu/routes and dispatched setting changes guarded (6A).

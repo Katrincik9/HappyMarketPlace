@@ -5,6 +5,19 @@ Steps 1-6 are implemented and explained here.
 restoration flow, including browser restart checks. Keyboard/focus work is
 deferred by the user; Steps 8-9 remain unfinished.
 
+**Current request-state follow-up:** Redux auth now contains only
+`AppUser | null` (ID/username, no token). [useLogin](../src/hooks/useLogin.ts) owns only
+`isLoading`, `error`, submission, and cancellation/unmount cleanup, without store
+subscriptions or auth tracking. The sign-in thunk saves the verified user after
+checking cancellation. LoginPage keeps the existing verification and redirect guards.
+[AuthProvider](../src/providers/AuthProvider.tsx) owns one shared token-verification
+hook. Token verification reads the separate stored token and returns only mapped
+user data. Leaving Account cancels login and drops its error. Failed submissions
+still clear both fields, so retry requires re-entry. Older Step 3/5 request-state,
+request-ID, `clearLoginError`, and test-count descriptions below record the
+original delivery, not the current interfaces. See the
+[current architecture](ARCHITECTURE.md) for active ownership and verification.
+
 | Step | Status | Result |
 | --- | --- | --- |
 | 1. Identity and models | Implemented | Types and token identity helpers. |
@@ -219,10 +232,16 @@ obsolete, not cancelled.
 ### Storage and UI boundaries
 
 Step 3 originally kept the settings-only persistence whitelist. Step 6 saved
-whole auth/cart/settings slices. Step 7A now explicitly whitelists those slices,
-saves only session/snapshots/numeric limit, validates saved values, and resets
-temporary fields. The connected restore thunk verifies identity before access.
-No new storage adapter, store factory, or old-format migration was added.
+whole auth/cart/settings slices. Step 7A filtered the token/snapshots/numeric limit.
+The later active-session follow-up whitelists cart/settings and saves one
+`{ token, userId, items }` snapshot or null, plus the numeric limit. The later
+user-only Redux follow-up moves the token to its own localStorage key and saves
+only `{ userId, items }` or null through Redux Persist. Login/logout
+rewrite it while retaining all carts in Redux memory. Refresh restores only its
+owner; signed-out refresh loses all memory carts. The restore thunk still verifies
+identity before access. The previous token/cart format remains readable without
+trusting saved user metadata. No new storage adapter, store factory, or
+cart migration was added.
 Browser read/write/JSON failure handling remains Step 8.
 
 Step 3 did not change the UI. Step 5 connects only the Account form.
@@ -474,10 +493,6 @@ updates preserve the intended Products destination without timers or flags.
 ```ts
 type CartState = {
   byUserId: Partial<Record<number, CartItem[]>>;
-  recovery: {
-    unavailableByUserId: Record<string, unknown>;
-    invalidSavedCart: { value: unknown } | null;
-  };
 };
 ```
 
@@ -485,8 +500,10 @@ type CartState = {
 one. There is no separate cart ID, active-cart copy, cart API service, or
 `/carts` request. Carts belong to stable user IDs, not usernames or tokens.
 
-Step 7 added the nested `recovery` metadata for invalid saved data. Cart actions
-still update only `byUserId`; persistence validation manages `recovery`.
+Step 7 originally retained invalid saved data in recovery metadata. The approved
+follow-up removes it: persistence discards invalid user carts/user-ID entries,
+preserves valid owners, and restores empty carts for invalid overall structures.
+Cart actions still update only `byUserId`, with authentication/ownership checks.
 
 #### Actions and snapshots
 

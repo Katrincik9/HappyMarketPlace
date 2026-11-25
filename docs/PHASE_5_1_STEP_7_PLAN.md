@@ -10,9 +10,26 @@
 | 7D - Agreed acceptance | Completed, including isolated browser process restart |
 | Step 8 - Storage failures | Not implemented |
 
+The user-only Redux follow-up is implemented: Redux auth contains only ID/username.
+[tokenStorage](../src/services/tokenStorage.ts) owns the separate
+`happy-marketplace-token` key. Redux Persist keeps one
+`{ userId, items }` cart or null, plus the numeric limit.
+The resolved user and other users' carts are not saved. The previous token/cart
+format remains readable, moving embedded tokens to the separate key and using
+only the token owner's validated cart. Tokens never enter Redux state/actions.
+Logout clears the saved snapshot and Redux auth, retaining all carts in memory.
+Relogin without refresh saves that user's memory cart and a new token separately. Refresh
+restores only the saved owner; signed-out refresh loses all memory carts.
+
+**Current request-state follow-up:** verification status/error and
+Retry/reset now belong to one React hook under AuthProvider, not Redux.
+The current 26 native tests cover data/service/persistence boundaries; browser
+checks cover request ordering, Retry, cancellation, and logout/new login.
+Historical test counts below describe their original delivery.
+
 Step 7 is complete for the agreed scope. Keyboard/focus behavior was explicitly
 deferred by the user; it is not implemented or verified by this completion.
-Step 8 and invalid-cart recovery remain separate future work.
+Step 8 remains future work; invalid-cart recovery was replaced with discard-on-restore.
 
 Read with the [implemented Steps 1-6](PHASE_5_1_FEATURE_PLAN.md),
 [architecture](ARCHITECTURE.md), and [roadmap](IMPLEMENTATION_PHASES.md).
@@ -35,7 +52,7 @@ It does not claim that browser storage itself can never fail.
 
 [store.ts](../src/store/store.ts) keeps one root `persistReducer`, the existing
 `happy-marketplace` key, and Redux Persist's built-in localStorage adapter.
-The explicit root whitelist permits only `auth`, `cart`, and `settings`.
+The explicit root whitelist permits only `cart` and `settings`.
 Adding a future root slice will not automatically start saving it.
 
 [persistence.ts](../src/store/persistence.ts) contains three transforms.
@@ -46,8 +63,9 @@ Redux state -> saving function -> localStorage
 localStorage -> restoring function -> checked runtime state
 ```
 
-The auth transform implements the agreed Option A. Cart/settings transforms
-validate their current formats. Invalid carts are retained; invalid limits
+The cart transform stores only the active owner/items. A read-only legacy
+auth transform resets the old saved auth field to null in Redux; it is not written
+back. Cart/settings validation remains in place. Invalid carts are discarded; invalid limits
 automatically reset to 20 without a UI warning. There is no
 nested persistence, new storage key, old-cart migration, or storage purge.
 
@@ -55,42 +73,82 @@ nested persistence, new storage key, old-cart migration, or storage purge.
 
 | Slice | Saved value | Runtime-only fields |
 | --- | --- | --- |
-| Auth | `{ session: { token, user: { id, username } } }` or `{ session: null }` | Login status/error/request ID and all restoration state |
-| Cart | `{ byUserId: ... }`, containing compact product snapshots/quantities | Unavailable-entry tracking and invalid-collection wrapper |
-| Settings | Numeric product limit | Runtime settings object; no warning flag |
+| Auth | Not saved separately | Verified user in Redux; request status/errors in React |
+| Token | Raw string in its own localStorage key, outside Redux Persist | Never in Redux or React state |
+| Cart | `{ userId, items }` or `null` | `byUserId` retains all users' carts in memory |
+| Settings | Numeric product limit | No warning flag |
 
 Passwords, raw API users, an admin flag, cart totals, and an active-cart copy
 are not added to storage.
 
-Rejected cart values are an important exception to normal valid data:
-the transforms retain their original saved values instead of overwriting them
-with empty carts or a successful-looking default. Runtime tracking wrappers
-are not saved. Invalid limits use the separately approved automatic reset below.
+Rejected cart values are discarded with console warnings, not retained or saved.
+Invalid limits use the separately approved automatic reset below.
 
 ### 1.4 Auth validation and temporary-state reset
 
-`restoreAuth` reads an `unknown` saved value:
+The current restoration flow keeps token handling in storage/session code:
 
-1. `{ session: null }` produces the normal signed-out initial state.
-2. A session must have a string token, positive safe integer user ID, and
-   nonblank string username.
-3. `readTokenIdentity` checks the token structure and identity fields.
-4. Saved user ID/username must match the token identity.
-5. A structurally valid saved session becomes `auth.restoration.candidate`.
-   It does not become the active `auth.session`.
-6. Invalid saved identity produces a restoration error and no active session.
+1. `null` produces the normal signed-out initial state.
+2. For compatibility, previous `{ session: { token, user } }` values contribute
+   only `session.token`. Saved user details are ignored, even if stale or absent.
+   Previous `{ session: null }` values also remain signed out.
+3. Redux auth starts as null. The cart transform reads the separate stored token
+   and restores only that token owner's validated cart. Previous embedded tokens
+   move to the new key only when no current token is stored.
+4. The snapshot's owner ID must match the ID read from the token. It never grants
+   access or replaces the API identity check. No username or resolved user is saved.
+5. After PersistGate, the verification hook calls `verifyToken` without a token
+   argument. The thunk reads storage, checks token identity, and resolves the API
+   user. No token returns null and the hook becomes idle.
+6. Only a current verified result becomes Redux auth; malformed input
+   produces an Account-local error without a user request or active session.
 
-Old saved login `status`, `error`, and `requestId` are ignored. Runtime login
-state starts at `idle`, `null`, and `null`, respectively.
+Old saved login `status`, `error`, and `requestId` are ignored. There are no
+Redux request fields to restore. Login and verification each start fresh in React.
 
-While the candidate is awaiting verification or a network retry, the saving
-function uses the active session **or** the candidate. This prevents unrelated
-state updates from erasing saved login just because `auth.session` is still null.
-Sign out clears both, so the next saved auth value contains `session: null`.
+While verification is pending or awaiting network Retry, the token stays in its
+own key and the cart transform preserves its owner's validated items.
+The verification hook tracks checking/errors/Retry, not a token candidate.
+Sign-out middleware removes the token key. Login/logout also
+return a new cart reference without changing `byUserId` contents, so persistence
+rewrites the snapshot even when auth is already null or no items changed.
+The next saved cart after logout/reset is null; the limit remains saved.
+This fixes the earlier token-removal issue. Redux contains only the resolved
+`{ id, username }`, and no token appears in data actions or restored actions.
+Login verifies identity/cancellation, saves the token, then dispatches user data.
+Token save failures reject login and show a local error. The helper logs storage
+DOMExceptions without secrets and throws `TokenStorageError`; broader persistence
+storage/JSON failure handling remains Step 8.
 
 The API identity lookup is the connected 7B work described in section 2, not
 part of the local shape check. Token parsing is not signature verification;
 expiration handling remains intentionally omitted for this demo.
+
+#### Token-only follow-up checks
+
+At token-only delivery, all 32 native tests, lint, and build passed. That count
+and the request-ID tests described here are historical; current request lifecycle
+checks run in the browser. At that delivery, persistence tests covered the
+token-only saved shape, pending/failed candidates, logout, malformed data, and
+previous sessions with stale/missing user metadata. Existing request-ID tests
+still verify that late restoration cannot undo logout or a newer login.
+
+Browser checks used synthetic login/user responses and API-derived cart data:
+
+- Raw tokens and previous saved sessions both restore after a user lookup.
+- While checking, storage already contains only the token; the active session
+  stays null and protected additions/navigation remain blocked.
+- A previous saved admin ID is ignored when the token/API user is non-admin.
+- Refresh restores the API user's cart; fresh admin login selects its own cart.
+- Logout saves null while preserving both owners' carts and the shared limit.
+- Network failure retains the token for a successful Retry.
+- A mismatched API identity clears the token; a malformed token starts no user
+  request. Both require sign-in without changing carts/settings.
+
+Temporary browser routes/storage were restored after these checks. This
+follow-up verified reload, not another browser process close/reopen; the earlier
+process-restart evidence below predates the token-only format. Storage failures
+and deferred keyboard/focus work remain separate.
 
 ### 1.5 Cart validation and retained invalid data
 
@@ -114,27 +172,25 @@ The runtime [CartState](../src/types/productTypes.ts) holds:
 | Field | Purpose |
 | --- | --- |
 | `byUserId` | Checked, usable user carts |
-| `recovery.unavailableByUserId` | Original rejected values for individual owners |
-| `recovery.invalidSavedCart` | Original value when the collection shape or owner keys are invalid |
 
-Cart actions update only `byUserId`. Persistence validation manages the nested
-`recovery` fields. The wrapper `{ value: unknown } | null` distinguishes no invalid
-collection from an invalid saved `null`. Both concerns stay in one Redux slice;
-there is no extra persistence slice or restore coordinator.
+Cart actions update only `byUserId`. The approved simplification removes the
+earlier recovery metadata and rejected-value retention. There is no extra slice
+or restore coordinator.
 
-This is a runtime-only grouping. Storage still contains `{ byUserId: ... }`,
-including retained invalid entries, or the original invalid collection value.
-The `recovery` object is not saved, and no migration is needed.
+Runtime contains `{ byUserId: ... }`. Storage contains only the active
+`{ userId, items }` snapshot or null, with the token stored separately. Reading the previous token/cart
+format retains only the token owner's validated cart. No separate cleanup is needed.
 
-An invalid owner's cart is unavailable, but other valid owners' carts remain
-usable. An invalid collection shape/owner key blocks the whole collection.
-In both cases, the original rejected data is retained and written back unchanged.
-There is no invalid-cart reset/delete action; recovery was deliberately deferred.
+An invalid owner's entire cart is discarded, while valid owners remain intact.
+An invalid user-ID entry is skipped. An invalid collection structure restores
+empty carts. Each discard logs a warning, without raw rejected data.
+Redux Persist saves the validated result, so rejected entries are not written back.
 
-[cartSlice](../src/store/cartSlice.ts) selectors expose no items for an
-unavailable cart. The UI shows an error rather than calling it an empty cart.
-[accessMiddleware](../src/store/accessMiddleware.ts) rejects attempts to change
-it, including direct dispatches outside the UI.
+[cartSlice](../src/store/cartSlice.ts) selectors expose an empty cart when the
+current user has no valid saved entry. The UI uses normal empty/list presentation,
+without invalid-cart alerts. New additions are allowed.
+[accessMiddleware](../src/store/accessMiddleware.ts) still checks sign-in and
+mutation ownership; there is no unavailable-cart check.
 
 ### 1.6 Product-limit validation and automatic reset
 
@@ -163,43 +219,49 @@ This flow was first connected with 7A so filtering saved auth would not leave
 refresh without working login restoration. The completion review kept it rather
 than adding another restoration system.
 
-[authSlice](../src/store/authSlice.ts) now has separate restoration state:
+[authSlice](../src/store/authSlice.ts) now holds only the verified session.
+[useTokenVerification](../src/providers/AuthProvider.tsx) owns the unverified
+checking/error, Retry, and reset in React, without a token candidate. AuthProvider invokes it once
+and shares its result; consumers do not start their own verification requests.
+The hook is private inside AuthProvider. The separate context has an explicit
+value type; `src/hooks` is for reusable custom hooks.
 
 ```ts
-restoration: {
-  candidate: Session | null;
-  status: 'idle' | 'pending' | 'checking' | 'failed';
-  error: string | null;
-  requestId: string | null;
-}
+auth: AppUser | null
 ```
 
 The startup flow is:
 
 ```text
 Redux Persist reads storage
-  -> transforms validate saved values
-  -> valid saved identity becomes a pending candidate
-  -> PersistGate.onBeforeLift dispatches restoreSession
-  -> resolveSession(token) requests GET /users/{token user ID}
+  -> transforms validate carts/limit and move previous embedded tokens to their own key
+  -> Redux auth starts as null
+  -> PersistGate opens, AuthProvider's hook calls verifyToken
+  -> verifyToken reads token storage; resolveSession requests GET /users/{user ID}
   -> mapped API identity must match token identity
-  -> current request succeeds: activate session and clear restoration state
+  -> current request succeeds: dispatch setAuthenticatedUser with only ID/username
   -> existing selectors expose only that user's cart
 ```
 
-[main.tsx](../src/main.tsx) starts the thunk without awaiting the network in
-`onBeforeLift`. This lets the app render public Products during verification;
-storage bootstrapping does not wait on a network request behind its own gate.
+[main.tsx](../src/main.tsx) mounts AuthProvider inside PersistGate. Its effect
+starts verification without blocking public Products; the gate waits only for
+storage, not network. There is no `onBeforeLift` request callback.
 
 Already implemented safeguards:
 
 - Duplicate startup/Retry calls do not start parallel restoration requests.
-- Request IDs prevent late success/failure from undoing sign-out or a newer login.
+- The verification hook checks its AbortSignal and current auth when a request
+  finishes; it does not subscribe to the store. If someone is already
+  authenticated, it keeps that user and clears obsolete verification UI,
+  including after a late failure. Account's reset action aborts the request
+  and removes the stored token before normal login.
 - Normal login waits while restoration is unresolved. Account's **Sign in**
   explicitly abandons failed restoration and reveals the form.
-- `clearLoginError` does not clear restoration errors or interrupt checking.
-- Network failure preserves the candidate and offers Retry.
-- Invalid identity/response clears the candidate and requires sign-in again.
+- Login errors belong to a separate hook; there is no `clearLoginError` action.
+- Network failure preserves the stored token and offers Retry.
+- Account's Sign in resets failed verification and removes the stored token;
+  normal login keeps request state in its own, simpler hook.
+- Invalid identity/response removes the stored token and requires sign-in again.
 - There are no login POST, users-list, cart, or product requests solely to restore
   the session. Restoration reuses the existing single-user service.
 
@@ -207,8 +269,8 @@ Already implemented safeguards:
 
 The global saved-data notice was removed. Each page handles its own state:
 [LoginPage](../src/pages/LoginPage.tsx) owns restoration failure/recovery,
-[CartPage](../src/pages/CartPage.tsx) owns unavailable-cart errors, and settings
-recovery has no UI notification.
+[CartPage](../src/pages/CartPage.tsx) shows normal empty/list UI after invalid
+entries are discarded, and settings recovery has no UI notification.
 
 | Situation | Current behavior |
 | --- | --- |
@@ -236,6 +298,10 @@ Logout and Account's Sign in preserve user carts and the shared limit.
 
 ### Automated
 
+**Historical Step 7 evidence:** the list below describes the original tests,
+before request state moved into hooks. The current suite has 22 data/service/
+persistence tests; current request ordering, Retry, and cancellation are browser-checked.
+
 `npm test` passed all sixteen native Node tests. The added
 [persistence tests](../tests/persistence.test.mjs) cover:
 
@@ -259,7 +325,8 @@ Checks at desktop 1280px and mobile 390px covered the relevant flows:
 - Delayed Cart/Admin startup without exposing protected content or identity.
 - Requested protected URL preserved during checking.
 - One user lookup per startup and refresh restoring the correct cart.
-- Saved auth containing only session; candidate retained while checking.
+- Saved auth originally containing only session; the token-only follow-up
+  replaces that saved object while retaining the candidate during checking.
 - Logout/refresh clearing saved login while retaining carts/settings.
 - Account-local lookup failure/Retry and malformed-session Sign in.
 - Invalid cart remaining unavailable and unchanged, with another cart retained.
@@ -351,19 +418,21 @@ policy, then use existing Redux Persist hooks where sufficient.
 Do not silently reintroduce a store factory, generic storage framework,
 legacy-cart handling, or success-shaped fallback.
 
-### Invalid-cart recovery remains undecided
+### Approved invalid-cart simplification
 
-The approved behavior is still **keep the affected cart unavailable without
-deleting it; decide recovery later**. No reset, repair, export, or deletion
-feature is authorized by this document. Discuss a recovery action separately
-if it is wanted; unaffected users' carts must remain intact.
+The approved behavior is now **discard invalid saved entries on restoration**.
+No recovery, repair, export, or invalid-cart alert is needed. Valid owners stay
+intact; validation and discard warnings remain in the persistence transform.
+Earlier acceptance notes in this document describe the superseded retention
+policy. New checks cover clean saves, new additions, quantity controls, refresh,
+and valid-owner preservation; the cross-feature suite has 23 passing tests.
 
 ## 7. Boundaries that stay unchanged
 
 - Only current-format, user-keyed local carts are supported.
 - No `/carts` requests or separate cart IDs.
 - No token expiration policy or claim of JWT signature verification.
-- No automatic deletion of invalid cart data.
+- Invalid cart entries are discarded during restoration; valid carts are preserved.
 - Settings remain shared across accounts; valid edits require ID 1.
 - Live products and saved sample/API ID collisions belong to 5.1.2.
 - Step 9 full login acceptance is separate from the focused checks above.

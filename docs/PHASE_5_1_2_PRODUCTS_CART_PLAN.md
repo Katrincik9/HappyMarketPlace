@@ -15,6 +15,57 @@ Read with the [roadmap](IMPLEMENTATION_PHASES.md),
 [architecture](ARCHITECTURE.md), and
 [implemented 5.1.1 Step 6 carts](PHASE_5_1_FEATURE_PLAN.md#step-6---navigation-guards-and-one-local-cart-per-user).
 
+## Current request-state ownership
+
+The approved follow-up keeps products in Redux as `Product[]`, but
+moves loading, safe errors, Retry, cancellation, and current-result checks
+to [useProducts](../src/hooks/useProducts.ts).
+Shared logic beside the hook calls `getProducts(limit, signal)` and dispatches
+`setProducts` once for current results. The user-approved simplification removes the redundant
+`loadProducts` thunk without changing Redux product storage. Request fields,
+controllers, promises, and errors are neither Redux state nor persisted data.
+The simplified hook uses separate `isLoading`/`error` values and a Retry counter,
+not a request-state object or store instance. It now keeps one successful result
+and one shared running request outside Redux, keyed by limit and dispatch identity.
+Same-limit visits reuse the result or request, including empty success and
+StrictMode replay. Different limits and Retry cancel outdated requests; Retry
+bypasses cache. Failures are not cached. Cleanup ignores local updates but allows
+already-running work to finish and populate Redux/cache after navigation.
+Admin never starts a request. The cache is not saved; refresh fetches again.
+The old Redux products remain hidden by Skeletons during replacement, so the
+unused clear-products action is removed.
+
+Browser checks measure actual request counts for pending/completed remounts,
+empty reuse, Retry, failed-return retries, old success/failure, 20 -> 10 -> 20
+reversal, forced Retry through a second hook, and refresh. Cart data/persistence
+remain unchanged. Earlier unmount-abort/no-background descriptions below record
+the superseded behavior.
+
+The request-hook follow-up had 22 tests, including six product-service tests and three
+API-cart tests; the three wrapper-only tests were removed. Browser checks cover loading,
+HTTP/network/mapping/actual timeout errors, Retry/empty, StrictMode, explicit
+cleanup/Retry, 20 -> 10 -> 20 changes, old success/failure, same-limit restarts,
+Admin commits/no background requests, and unchanged snapshots.
+The later cart simplification adds one focused persistence case, bringing the
+cross-feature suite to 23 tests. It replaces invalid-cart retention with
+discard-on-restore, removes recovery metadata/unavailable-cart checks and alerts,
+and verifies clean saves, new additions, controls, refresh, and valid owners.
+Earlier invalid-cart acceptance notes below record the superseded policy.
+The subsequent active-session follow-up saves only the active owner's
+`{ token, userId, items }` snapshot and the limit. Logout clears the snapshot,
+not Redux carts; relogin in the same app restores the memory cart. Refresh restores
+only the saved owner. That delivery had 25 tests, with browser checks for this
+lifecycle, verification Retry/reset, and previous token/cart compatibility.
+The user-only Redux follow-up now uses `{ id, username }` auth, a separate token
+storage helper, and a token-free `{ userId, items }` saved cart. All 26 current
+tests and browser login/logout/relogin, refresh, Retry/reset, admin, and failed
+token-save checks pass. Earlier token-containing shapes below are historical.
+
+Step 5-7 implementation details and test counts below record the original
+Redux-request-state delivery, superseded by this follow-up. Presentation and
+cart policies are unchanged. See the [architecture](ARCHITECTURE.md) for all
+current hook/session/persistence boundaries.
+
 ## What exists today
 
 - [ProductsPage](../src/pages/ProductsPage.tsx) requests mapped API products
@@ -25,25 +76,26 @@ Read with the [roadmap](IMPLEMENTATION_PHASES.md),
 - [ProductCard](../src/components/productCard/ProductCard.tsx) has catalogue/cart
   variants, ratings, prices, quantity controls, and the guest login dialog.
   Images fit without cropping/stretching; failed images show a local placeholder.
-- [cartSlice](../src/store/cartSlice.ts) keeps usable carts in `byUserId` and
-  invalid saved data in `recovery`. Cart actions change only usable cart data.
+- [cartSlice](../src/store/cartSlice.ts) keeps usable carts in `byUserId`, without
+  recovery metadata. Login/logout change its reference, not contents, so
+  persistence rewrites the active-user session even without item changes.
 - [settingsSlice](../src/store/settingsSlice.ts) currently stores a number, not
   a settings object. Admin keeps its slider draft locally and commits to Redux.
 - [ApiProduct](../src/types/apiTypes.ts) is a separate backend contract.
 - [productsApi](../src/services/api/productsApi.ts) validates unknown responses
   and returns fresh Product objects through `getProducts(limit, signal?)`.
-- [productsSlice](../src/store/productsSlice.ts) provides products state,
-  the abortable loadProducts thunk, safe errors, request-ID guards, and selectors.
+- [productsSlice](../src/store/productsSlice.ts) provides product items, data
+  actions, and a selector. Its hook calls the service and owns the request lifecycle.
   Its reducer is registered but products are not persisted.
 - [ProductsPage](../src/pages/ProductsPage.tsx) keeps private page-local
   ProductsLoading and ProductsError components and inline empty presentation.
-  They follow real Redux request state, with Retry owned by the page effect.
+  They follow real hook-owned request state; product data still comes from Redux.
 - [apiClient](../src/services/api/apiClient.ts) already provides the Fake Store
   API address and a timeout. Axios and Redux thunk support are installed.
 - 5.1.1 Steps 1-7 implement login, role/owner guards, saved-field filtering,
   saved-cart validation, and verified session restoration.
-- Restoration failures belong to Account, unavailable-cart errors belong to
-  Cart, and invalid saved limits automatically become 20 without a UI warning.
+- Restoration failures belong to Account. Invalid saved carts are discarded
+  without a Cart alert; invalid saved limits automatically become 20 without a UI warning.
 
 **Still pending:** 5.1.1 Step 8 storage read/write/JSON failure handling,
 production-host verification, and deferred keyboard/focus and broader
@@ -87,8 +139,9 @@ no-migration sample-data decision, and image presentation/fallback are approved.
 | Saved sample IDs overlapping API IDs | User confirmed no saved sample carts need preserving; switch without cleanup, migration, or source-distinct IDs | Resolved before Step 6; existing cart behavior retained |
 | A valid image URL that fails to load | Approved: small Image unavailable placeholder in catalogue and cart; keep the product usable and saved URL unchanged | Implemented and browser-checked in Step 10 |
 
-The sample/API decision applies to this demo transition. It does not authorize
-deleting saved carts or quarantined data. No automatic cleanup was added.
+The sample/API decision applies to this demo transition. It did not authorize
+cart cleanup. A later, separate approval permits discarding invalid saved cart
+entries during restoration, not deleting valid carts or handling legacy collisions.
 
 ## Planned file changes
 
@@ -100,12 +153,13 @@ do not exist yet.
 | [apiTypes.ts](../src/types/apiTypes.ts) | Add the separate `ApiProduct` response contract |
 | [productTypes.ts](../src/types/productTypes.ts) | Product/CartItem and the implemented ProductsState type |
 | [productsApi.ts](../src/services/api/productsApi.ts) | Implemented: validate/map responses and expose `getProducts` |
-| [productsSlice.ts](../src/store/productsSlice.ts) | Implemented products reducer, loading thunk, safe errors, and selectors |
+| [productsSlice.ts](../src/store/productsSlice.ts) | Product items, data actions, and selector only |
+| [useProducts.ts](../src/hooks/useProducts.ts) | Loading/errors/Retry, shared requests, memory cache, and guarded data commits |
 | [store.ts](../src/store/store.ts) | Products registered without adding it to the persistence whitelist |
 | [ProductsPage.tsx](../src/pages/ProductsPage.tsx) | Local catalogue UI and the single request trigger |
 | [ProductsPage.css](../src/pages/ProductsPage.css) | Page-specific loading/error/empty layout if needed |
 | [ProductCard.tsx](../src/components/productCard/ProductCard.tsx) and [its CSS](../src/components/productCard/ProductCard.css) | Only adjustments needed by real content and an approved image fallback |
-| [products.test.mjs](../tests/products.test.mjs) | Six mapping/service tests, six thunk lifecycle/error/ordering/cancellation tests, two API-cart integration tests, and one combined catalogue/cart test |
+| [products.test.mjs](../tests/products.test.mjs) | Six mapping/service tests and three API-cart integration tests; hook lifecycles checked in the browser |
 
 There is no planned new cart service, store factory, global notice component,
 generic request framework, or test framework.
@@ -115,11 +169,13 @@ generic request framework, or test framework.
 ```text
 PersistGate finishes reading saved data
   -> Products mounts and selects the committed settings number
-  -> one page effect dispatches loadProducts(limit)
+  -> useProducts owns request state and calls getProducts(limit, signal)
   -> productsApi.getProducts(limit, signal)
   -> shared Axios client -> GET /products?limit=...
   -> validate response -> map ApiProduct to Product
-  -> reducer saves result -> selector supplies cards
+  -> service returns mapped data or rejects to the hook
+  -> current hook result dispatches a data action -> reducer saves items
+  -> selector supplies cards; hook loading/error controls request presentation
 
 Signed-in Add to cart -> guarded local cart action
   -> read the current session's userId
@@ -132,8 +188,9 @@ Account identity verification may still be running when this public products
 request starts. Products does not wait for login verification. Add to cart
 remains blocked until the session is resolved, as it is today.
 
-Services send/map data. Thunks coordinate asynchronous work. Reducers update
-state. Cart changes stay synchronous and local. Components display state and
+Services send/map data. Thunks coordinate asynchronous work. Hooks own request
+lifecycles and accept only current results; reducers update shared data.
+Cart changes stay synchronous and local. Components display state and
 dispatch user intentions. No Axios or
 localStorage calls belong inside a reducer.
 
@@ -263,7 +320,7 @@ after each test. No real API requests are made by these checks.
 The service accepts the browser's built-in optional AbortSignal and forwards it
 to Axios. It does not create an AbortController or decide when to cancel.
 Tests create a controller to check in-flight and already-aborted requests.
-The Step 5 products thunk now supplies its signal; page-owned cancellation remains
+The products hook now supplies its signal; page-owned cancellation remains
 future work.
 
 **Verification at Steps 1-2 delivery:** lint and build passed. The full `npm test` run had 20 passing
@@ -453,6 +510,10 @@ step. Actual product-request timing is deliberately not claimed as verified.
 
 ## Step 5 - Add products Redux state and the loading thunk
 
+**Historical implementation:** request fields, createAsyncThunk lifecycle
+actions, and request-ID guards described in this step are replaced by the
+[current hook-owned flow](#current-request-state-ownership).
+
 **Implemented, registered, and tested. Step 6 now connects ProductsPage.**
 
 ### Goal and state
@@ -544,6 +605,10 @@ build warning remain. Real page requests and Skeleton/Retry wiring were then
 completed in Step 6.
 
 ## Step 6 - Connect ProductsPage and the committed Admin limit
+
+**Follow-up:** the single request effect now lives in `useProducts`, not the
+page itself; the page reads hook loading/error and Redux-backed items. The
+thunk-based sketch below records the earlier implementation, not the current hook.
 
 **Implemented and browser-checked.**
 
@@ -647,6 +712,10 @@ restored. No production fixtures were added. Existing bundle-size, persistence
 lifecycle, and cart-selector warnings remain outside this step.
 
 ## Step 7 - Finish cancellation and stale-response handling
+
+**Follow-up:** hooks now perform cancellation/current-result checks before data
+dispatch. Older reducer lifecycle tests below are historical; browser checks
+verify the current hook behavior.
 
 **Complete: existing application behavior passed the remaining checks.
 Only tests and documentation changed in this step.**

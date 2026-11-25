@@ -5,6 +5,7 @@ import Header from './components/header/Header';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import { useAppSelector } from './hooks/useStore';
 import { selectIsAdmin } from './store/authSlice';
+import { useAuthVerification } from './authentication/authVerificationContext';
 import ProductsPage from './pages/ProductsPage';
 import CartPage from './pages/CartPage';
 import LoginPage from './pages/LoginPage';
@@ -12,12 +13,14 @@ import AdminPage from './pages/AdminPage';
 import './App.css';
 
 function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
-  const session = useAppSelector(state => state.auth.session);
+  const authenticatedUser = useAppSelector(state => state.auth);
   const isAdmin = useAppSelector(selectIsAdmin);
-  const restorationStatus = useAppSelector(state => state.auth.restoration.status);
+  const { status: verificationStatus } = useAuthVerification();
 
-  if (restorationStatus  === 'pending' || restorationStatus  === 'checking') return null;
-  if (!session) return <Navigate to="/account" replace />;
+  if (verificationStatus === 'checking') return null;
+  
+  if (!authenticatedUser) return <Navigate to="/account" replace />;
+
   if (adminOnly && !isAdmin) {
     return <Alert severity="error">Access denied. Only the admin can open this page.</Alert>;
   }

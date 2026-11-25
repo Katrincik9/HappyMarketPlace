@@ -1,14 +1,11 @@
-import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, isAnyOf, type PayloadAction } from '@reduxjs/toolkit';
 import type { CartState, Product } from '../types/productTypes';
 import { calculateTotal } from '../services/currency.ts';
 import type { RootState } from './store.ts';
+import { setAuthenticatedUser, signOut } from './authSlice.ts';
 
 const initialState: CartState = {
   byUserId: {},
-  recovery: {
-    unavailableByUserId: {},
-    invalidSavedCart: null,
-  },
 };
 
 type CartProduct = { 
@@ -63,23 +60,20 @@ const cartSlice = createSlice({
       if (items) state.byUserId[userId] = items.filter(item => item.id !== productId);
     },
   },
+  extraReducers: builder => {
+    builder.addMatcher(isAnyOf(setAuthenticatedUser, signOut), state => ({ ...state }));
+  },
 });
 
 export const { addItem, increaseQuantity, decreaseQuantity, removeItem } = cartSlice.actions;
 export default cartSlice.reducer;
 
 export const selectCartItems = (state: RootState) => {
-  const userId = state.auth.session?.user.id;
-  return userId === undefined || selectCartUnavailable(state)
+  const userId = state.auth?.id;
+  return userId === undefined
     ? [] 
     : state.cart.byUserId[userId] ?? [];
 };
 
 export const selectCartTotal = (state: RootState) =>
   calculateTotal(selectCartItems(state));
-
-export const selectCartUnavailable = (state: RootState) => {
-  const userId = state.auth.session?.user.id;
-  return state.cart.recovery.invalidSavedCart !== null
-    || (userId !== undefined && Object.hasOwn(state.cart.recovery.unavailableByUserId, userId));
-};
