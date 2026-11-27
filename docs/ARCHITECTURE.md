@@ -43,6 +43,8 @@ src/
   App.tsx
   main.tsx
   theme.ts
+  routes/
+    AppRoutes.tsx
   components/
     header/
     productCard/
@@ -78,7 +80,9 @@ src/
 ```
 
 - `main.tsx` sets up the theme, Redux, saved-settings gate, authentication
-  provider, and browser router. `App.tsx` defines the shared layout and routes.
+  provider, and browser router. 
+- `App.tsx` provides the shared layout;
+- `routes/` defines URLs, pages, redirects, and route protection.
 - `pages/` contains route-level screens; `components/` contains reusable
   interface parts. `theme.ts` defines the shared Material UI theme.
 - `context/` exposes the authentication provider and its typed context.

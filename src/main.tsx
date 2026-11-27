@@ -10,7 +10,7 @@ import theme from './theme';
 import { persistor, store } from './store/store';
 import { AuthProvider } from './context/AuthProvider';
 import { BrowserRouter } from 'react-router';
-import App from './App';
+import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

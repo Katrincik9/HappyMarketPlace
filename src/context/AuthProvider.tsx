@@ -124,12 +124,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return true;
   }, [dispatch, store]);
 
+  const dismissLogoutError = useCallback(() => {
+    setState(current => current.status === 'logoutFailed'
+      ? { status: 'idle', error: null }
+      : current
+    );
+  }, []);
+
   useEffect(() => () => {
     loginRequest.current?.abort();
   }, []);
 
   return (
-    <AuthContext value={{ ...state, login, logout, cancelLogin }}>
+    <AuthContext value={{ ...state, login, logout, cancelLogin, dismissLogoutError }}>
       {children}
     </AuthContext>
   );

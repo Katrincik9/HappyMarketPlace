@@ -341,6 +341,9 @@ Steps 1-7 are delivered for the agreed scope. Read the [implemented steps](PHASE
   and Retry are removed. The later follow-up below removes cart migration.
 - [x] Remove legacy cart/token migration and its startup gate. Restore only the
   saved product limit from old Redux Persist entries; keep current per-user carts.
+- [x] Show logout failures in a dismissible header Snackbar without a retry
+  button. Desktop and mobile checks cover dismissal, repeated failures, and
+  successful logout while keeping the saved cart.
 - [ ] Step 8: Review any remaining storage-failure and accessibility cases.
 - [ ] Step 9: Add focused tests and update the docs.
 

@@ -34,6 +34,7 @@ Use these documents as project context before planning or changing code:
 
 - Use React and TypeScript, MUI components, and plain CSS. Keep application
   styles inside `@layer app`, ordered after MUI's `mui` layer.
+- Use named exports; do not use default exports.
 - Keep component styles beside their components. Put reusable UI in
   `src/components`; put route-level pages and their styles in `src/pages`.
   Store shared types in `src/types`, constants in `src/constants`, assets in

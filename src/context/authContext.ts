@@ -7,6 +7,7 @@ export type AuthContextValue = {
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => boolean;
   cancelLogin: () => void;
+  dismissLogoutError: () => void;
 };
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
