@@ -1,40 +1,37 @@
-import type { ApiLoginRequest, ApiLoginResponse, ApiUser } from '../../types/apiTypes.ts';
+import type { ApiLoginRequest } from '../../types/apiTypes.ts';
 import type { AppUser, LoginCredentials } from '../../types/authTypes.ts';
-import { isPositiveInteger, isRecord, ResponseError } from '../validation.ts';
+import { isPositiveInteger, isObject, ResponseError } from '../validation.ts';
 import { apiClient } from './apiClient.ts';
 
-function isApiUser(value: unknown): value is ApiUser {
-  return isRecord(value) && isPositiveInteger(value.id)
-    && typeof value.username === 'string' && value.username.trim().length > 0;
-}
-
-function isApiLoginResponse(value: unknown): value is ApiLoginResponse {
-  return isRecord(value) && typeof value.token === 'string' && value.token.trim().length > 0;
-}
-
-function mapApiUser(value: unknown): AppUser {
-  if (!isApiUser(value)) {
-    throw new ResponseError('The user response is invalid. Please try again.');
-  }
-  return { id: value.id, username: value.username };
-}
-
-export async function login(credentials: LoginCredentials, signal?: AbortSignal) {
+export async function loginAndGetToken(credentials: LoginCredentials, signal?: AbortSignal) {
   const request: ApiLoginRequest = {
     username: credentials.username,
     password: credentials.password,
   };
+
   const { data } = await apiClient.post<unknown>('/auth/login', request, { signal });
-  if (!isApiLoginResponse(data)) {
+  
+  if (!isObject(data) || typeof data.token !== 'string' || !data.token.trim()) {
     throw new ResponseError('The login response is invalid. Please try again.');
   }
+
   return { token: data.token };
 }
 
-export async function getUser(id: number, signal?: AbortSignal): Promise<AppUser> {
-  if (!isPositiveInteger(id)) {
-    throw new ResponseError('The user ID is invalid.');
+export async function getUserDetails(tokenUser: AppUser, signal?: AbortSignal): Promise<AppUser> {
+  const { data } = await apiClient.get<unknown>(`/users/${tokenUser.id}`, { signal });
+
+  if (!isObject(data) || !isPositiveInteger(data.id) || typeof data.username !== 'string' 
+    || !data.username.trim()) {
+    throw new ResponseError('The user response is invalid. Please try again.');
   }
-  const { data } = await apiClient.get<unknown>(`/users/${id}`, { signal });
-  return mapApiUser(data);
+
+  if (data.id !== tokenUser.id || data.username !== tokenUser.username) {
+    throw new ResponseError('The returned user does not match the token. Please sign in again.');
+  }
+
+  return {
+    id: data.id,
+    username: data.username,
+  };
 }

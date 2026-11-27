@@ -1,12 +1,10 @@
-import { createSlice, isAnyOf, type PayloadAction } from '@reduxjs/toolkit';
-import type { CartState, Product } from '../types/productTypes';
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { CartItem, CartState, Product } from '../types/productTypes';
 import { calculateTotal } from '../services/currency.ts';
 import type { RootState } from './store.ts';
-import { setAuthenticatedUser, signOut } from './authSlice.ts';
+import { setAuthenticatedUser, signOutAuthenticatedUser } from './authSlice.ts';
 
-const initialState: CartState = {
-  byUserId: {},
-};
+const initialState = null as CartState;
 
 type CartProduct = { 
   userId: number; 
@@ -18,7 +16,8 @@ const cartSlice = createSlice({
   initialState,
   reducers: {
     addItem(state, { payload: { userId, product } }: PayloadAction<{ userId: number; product: Product }>) {
-      const items = state.byUserId[userId] ??= [];
+      if (!state || state.userId !== userId) return;
+      const items = state.items;
       const item = items.find(({ id }) => id === product.id);
       if (item) {
         item.quantity += 1;
@@ -35,15 +34,16 @@ const cartSlice = createSlice({
     },
 
     increaseQuantity(state, { payload: { userId, productId } }: PayloadAction<CartProduct>) {
-      const item = state.byUserId[userId]?.find(item => item.id === productId);
+      if (!state || state.userId !== userId) return;
+      const item = state.items.find(item => item.id === productId);
       if (item) {
         item.quantity += 1;
       }
     },
 
     decreaseQuantity(state, { payload: { userId, productId } }: PayloadAction<CartProduct>) {
-      const items = state.byUserId[userId];
-      if (!items) return;
+      if (!state || state.userId !== userId) return;
+      const items = state.items;
 
       const item = items.find(item => item.id === productId);
       if (!item) return;
@@ -51,29 +51,34 @@ const cartSlice = createSlice({
       if (item.quantity > 1) {
         item.quantity -= 1;
       } else {
-        state.byUserId[userId] = items.filter(item => item.id !== productId);
+        state.items = items.filter(item => item.id !== productId);
       }
     },
     
     removeItem(state, { payload: { userId, productId } }: PayloadAction<CartProduct>) {
-      const items = state.byUserId[userId];
-      if (items) state.byUserId[userId] = items.filter(item => item.id !== productId);
+      if (!state || state.userId !== userId) return;
+      state.items = state.items.filter(item => item.id !== productId);
+    },
+    restoreCart(_state, { payload }: PayloadAction<CartState>) {
+      return payload;
     },
   },
   extraReducers: builder => {
-    builder.addMatcher(isAnyOf(setAuthenticatedUser, signOut), state => ({ ...state }));
+    builder.addCase(setAuthenticatedUser, (_state, { payload }) => ({
+      userId: payload.user.id,
+      items: payload.items,
+    }));
+    builder.addCase(signOutAuthenticatedUser, () => null);
   },
 });
 
-export const { addItem, increaseQuantity, decreaseQuantity, removeItem } = cartSlice.actions;
+export const { addItem, increaseQuantity, decreaseQuantity, removeItem, restoreCart } = cartSlice.actions;
 export default cartSlice.reducer;
 
-export const selectCartItems = (state: RootState) => {
-  const userId = state.auth?.id;
-  return userId === undefined
-    ? [] 
-    : state.cart.byUserId[userId] ?? [];
-};
+const emptyCart: CartItem[] = [];
+
+export const selectCartItems = (state: RootState) =>
+  state.auth && state.cart?.userId === state.auth.id ? state.cart.items : emptyCart;
 
 export const selectCartTotal = (state: RootState) =>
   calculateTotal(selectCartItems(state));

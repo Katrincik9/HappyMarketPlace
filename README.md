@@ -6,9 +6,9 @@ the product-limit setting. Axios services provide products and demo login/users 
 using [Fake Store API](https://fakestoreapi.com/). The Account form now uses
 Redux's sign-in thunk.
 
-Redux holds verified session data, user-owned carts, products, and the committed
-product limit. React hooks own request loading, success/failure, safe errors,
-retry, and cancellation; these fields are not Redux state.
+Redux holds verified session data, the active cart, products, and the committed
+product limit. AuthProvider owns authentication request state; the products hook
+owns product request state. Neither is stored in Redux.
 
 **5.1.1 Steps 1-5** provide types, token helpers, mapped Axios requests,
 Redux login/logout, the ID 1 admin selector, and real Account form submission.
@@ -31,9 +31,9 @@ Read the [implemented steps](docs/PHASE_5_1_FEATURE_PLAN.md) and
 - Account form using React Hook Form for required-field validation, with a
   password visibility toggle, real login, disabled pending controls, safe errors,
   field clearing, and a session-based Products redirect.
-  `useLogin` owns only `isLoading`, `error`, submission, and cancellation; it has
-  no store subscriptions or auth-state tracking. The sign-in thunk saves the
-  verified user after checking cancellation.
+  AuthProvider owns the shared authentication status, errors, login, logout,
+  and startup verification. The sign-in thunk saves the verified user after
+  checking cancellation.
 - Redux cart with one product per row, quantity controls, deletion, subtotals,
   and a full USD total.
 - Admin slider controlling 10-20 visible products, saved by redux-persist in
@@ -50,22 +50,19 @@ Each signed-in account has its own local cart, keyed by user ID. Logout hides
 it without deleting it. Guest and cross-user mutations are rejected.
 Redux auth contains only `{ id, username }` or null, never a token.
 [tokenStorage](src/services/tokenStorage.ts) saves the token directly under
-`happy-marketplace-token`. Redux Persist saves only `{ userId, items }` under
-`cart`, plus the shared limit; signed-out storage has no token key and `cart: null`.
-Redux keeps all carts in memory. Logout clears auth and the saved snapshot, not
-in-memory carts. Logging in again without refreshing saves that user's existing
-cart and saves the new token separately. Refresh restores only the saved owner; a signed-out
-refresh loses all memory-only carts. No additional storage system is used. User
-details stay in memory: restoration reads the ID from the token and fetches the
-matching API user before protected access. Previous saved sessions contribute
-only their token; the previous token/cart format remains readable, restoring only
-the token owner's validated cart. Previous embedded tokens move to the separate
-key before the cart is rewritten without a token. Account handles
-restoration failures with Retry or Sign in;
-normal verification has no alert. Invalid saved user carts and invalid user-ID
-entries are discarded during restoration; valid owners remain intact. An invalid
-overall cart structure restores empty carts. Discards log warnings, not UI alerts;
-Redux Persist saves only validated carts. Invalid saved limits automatically reset to 20 without a UI warning.
+`happy-marketplace-token`. Redux holds only the current `{ userId, items }` cart
+or null. [cartStorage](src/services/cartStorage.ts) saves each user's cart under
+its own localStorage key; Redux Persist saves only the shared limit. Logout clears
+Redux auth/cart and the token, but keeps every saved cart. After verified login or
+refresh, only the user's validated cart is loaded together with their user data.
+Older embedded carts and tokens are no longer migrated; saved product limits
+remain supported.
+Invalid carts are discarded with console warnings. A failed cart save is undone
+and shown on the affected card. Cart/session storage failures are shown
+explicitly. Settings errors have no in-app message; failed settings reads are
+logged and pause saving to protect the saved limit. Account offers Sign in after restoration failures; saved-token
+verification has no Retry button.
+Invalid saved limits automatically reset to 20 without a UI warning.
 Form fields and temporary auth fields are not persisted.
 Buy has no checkout action. Only ID 1 can open Admin or change the shared limit.
 Step 7 includes verified browser process restart and combined desktop/mobile checks.
@@ -73,8 +70,7 @@ Products/cart Step 9 also verifies hidden catalogue snapshots, request failures,
 account switching, refresh/restart, and retained invalid cart data together.
 Products/cart Step 10 completes the approved image handling and browser
 acceptance, including rating thresholds and real-content responsive checks.
-Keyboard/focus and broader accessibility work remain deferred. Storage failure
-handling and production-host verification are still pending.
+Keyboard/focus, broader accessibility work, and production-host verification remain deferred.
 
 There are no cart API requests or separate cart IDs. Products, login, and user
 lookup use the API.
@@ -115,10 +111,10 @@ while the URL remains `/account`. Logout returns to Products.
 | `npm run build` | Type-check and create a production build |
 | `npm run preview` | Serve the production build locally after building |
 
-All 26 tests pass using synthetic fixtures; no extra test framework is installed.
+All 31 tests pass using synthetic fixtures; no extra test framework is installed.
 They cover data reducers, promise-returning thunks, mapped services, saved-token
 handoff, cart ownership, and persistence validation. Browser checks cover hook
-lifecycles: login resubmission/cancellation, shared token verification and Retry,
+lifecycles: login resubmission/cancellation, shared token verification,
 logout beating late results, products replacement/error/Retry/empty states,
 20 -> 10 -> 20 changes, same-limit restarts, and development StrictMode.
 Login retry means entering credentials again; failed submissions clear both fields.
@@ -127,7 +123,7 @@ user is saved. The persistence adapter uses the current user-or-null auth shape;
 the earlier token-only saved format was unchanged at that delivery. The later
 active-session follow-up first combined token/owner/items. The user-only Redux
 follow-up now stores the token separately, excludes it from Redux state/actions,
-and keeps only owner/items in the persisted cart. Token save failures block login
+and saves each owner's cart in a separate localStorage key. Token save failures block login
 and show a local error. The limit stays saved independently.
 Products calls its service directly from `useProducts`; the redundant
 `loadProducts` wrapper and its three wrapper-only tests were removed. Auth

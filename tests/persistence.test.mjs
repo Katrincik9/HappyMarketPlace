@@ -1,120 +1,212 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
-import { persistReducer, persistStore } from 'redux-persist';
-import authReducer, { initialAuthState, setAuthenticatedUser, signOut } from '../src/store/authSlice.ts';
-import cartReducer, { addItem, selectCartItems } from '../src/store/cartSlice.ts';
+import { persistReducer, persistStore, REHYDRATE } from 'redux-persist';
+import authReducer, { setAuthenticatedUser } from '../src/store/authSlice.ts';
+import { signOut as signOutUser } from '../src/store/authThunks.ts';
+import cartReducer, { addItem, increaseQuantity, decreaseQuantity, removeItem } from '../src/store/cartSlice.ts';
 import settingsReducer, { setProductLimit } from '../src/store/settingsSlice.ts';
 import { accessMiddleware } from '../src/store/accessMiddleware.ts';
-import { readToken, saveToken, removeToken } from '../src/services/tokenStorage.ts';
+import { getCart, saveCart, CartStorageError } from '../src/services/cartStorage.ts';
+import { readToken, saveToken } from '../src/services/tokenStorage.ts';
+import { getSavedSettings, pauseOnSettingsReadFailure, settingsTransform, restoreSettings } from '../src/store/persistence.ts';
 import { mockTokenStorage } from './helpers/tokenStorage.mjs';
-import {
-  createSessionPersistence, settingsTransform, restoreCart, restoreSettings,
-} from '../src/store/persistence.ts';
 
 const user = { id: 2, username: 'saved-user' };
 const token = `header.${Buffer.from(JSON.stringify({ sub: 2, user: user.username })).toString('base64url')}.signature`;
 const product = { id: 1, title: 'Saved', category: 'Sample', image: 'sample.svg', price: 12.34, quantity: 2 };
+const cartKey = id => `happy-marketplace-cart:${id}`;
 
-test('persistence moves the previous snapshot token to storage and restores only its owner cart', t => {
-  mockTokenStorage(t);
-  const persistence = createSessionPersistence();
-  const saved = { token, userId: 2, items: [product] };
-  const cart = persistence.cartTransform.out(saved, 'cart', {});
-  assert.deepEqual(cart, { byUserId: { 2: [product] } });
-  assert.equal(readToken(), token);
-  const expected = { userId: 2, items: [product] };
-  assert.deepEqual(persistence.cartTransform.in(cart, 'cart', { auth: null }), expected);
-  assert.deepEqual(persistence.cartTransform.in(cart, 'cart', { auth: user }), expected);
-  removeToken();
-  assert.equal(persistence.cartTransform.in(cart, 'cart', { auth: null }), null);
-});
+function storeForTest() {
+  return configureStore({
+    reducer: { auth: authReducer, cart: cartReducer, settings: settingsReducer },
+    middleware: defaults => defaults().concat(accessMiddleware),
+  });
+}
 
-test('previous sessions contribute only their token without trusting their saved user metadata', t => {
+test('active carts are saved per user and survive logout, account switching, and a fresh store', t => {
   mockTokenStorage(t);
-  const persistence = createSessionPersistence();
-  for (const auth of [token, ...[undefined, null, { id: 1, username: 'stale-admin' }]
-    .map(user => ({ session: { token, user }, status: 'loading', error: 'Old' }))]) {
-    removeToken();
-    const raw = { auth: JSON.stringify(auth) };
-    const cart = persistence.cartTransform.out({ byUserId: { 2: [product], 3: [product] } }, 'cart', raw);
-    assert.deepEqual(persistence.transforms[0].out(auth, 'auth', raw), initialAuthState);
-    assert.deepEqual(cart, { byUserId: { 2: [product] } });
-    assert.equal(readToken(), token);
-    assert.deepEqual(persistence.cartTransform.in(cart, 'cart', { auth: null }), { userId: 2, items: [product] });
-    removeToken();
-    assert.equal(persistence.cartTransform.in(cart, 'cart', { auth: null }), null);
-  }
-  for (const signedOut of [null, { session: null }]) {
-    assert.deepEqual(persistence.cartTransform.out({ byUserId: { 2: [product] } }, 'cart',
-      { auth: JSON.stringify(signedOut) }), { byUserId: {} });
-    assert.equal(readToken(), null);
-  }
-});
-
-test('malformed tokens and mismatched saved owners cannot restore a cart', t => {
-  mockTokenStorage(t);
-  t.mock.method(console, 'warn', () => {});
-  const persistence = createSessionPersistence();
-  for (const bad of [{ unexpected: true }, 42, [], 'bad']) {
-    assert.deepEqual(persistence.cartTransform.out({ token: bad, userId: 2, items: [product] }, 'cart', {}),
-      { byUserId: {} });
-    assert.equal(readToken(), typeof bad === 'string' ? bad : null);
-    removeToken();
-    assert.equal(persistence.cartTransform.in({ byUserId: {} }, 'cart', { auth: null }), null);
-  }
-  assert.deepEqual(persistence.cartTransform.out({ token, userId: 3, items: [product] }, 'cart', {}),
-    { byUserId: {} });
-  assert.equal(readToken(), token);
-  assert.deepEqual(persistence.cartTransform.in({ byUserId: {} }, 'cart', { auth: null }),
-    { userId: 2, items: [] });
-});
-
-test('saved cart validation discards invalid user carts and permits new additions while preserving other owners', t => {
-  mockTokenStorage(t);
+  const store = storeForTest();
+  const activate = (target, user) => target.dispatch(setAuthenticatedUser({ user, items: getCart(user.id) }));
   saveToken(token);
-  t.mock.method(console, 'warn', () => {});
-  for (const bad of [
-    [{ ...product, quantity: 0 }], [{ ...product, quantity: 1.5 }],
-    [{ ...product, price: -1 }], [{ ...product, price: '12' }],
-    [{ ...product, image: '' }], [product, product], null,
-  ]) {
-    const saved = { byUserId: { 2: bad, 3: [product] } };
-    const cart = restoreCart(saved);
-    assert.deepEqual(cart, { byUserId: { 3: [product] } });
-    const store = configureStore({
-      reducer: { auth: authReducer, cart: cartReducer },
-      preloadedState: { cart },
-      middleware: defaults => defaults().concat(accessMiddleware),
-    });
-    store.dispatch(setAuthenticatedUser(user));
-    assert.deepEqual(selectCartItems(store.getState()), []);
-    store.dispatch(addItem({ userId: 2, product }));
-    const expected = { byUserId: { 2: [{ ...product, quantity: 1 }], 3: [product] } };
-    assert.deepEqual(selectCartItems(store.getState()), expected.byUserId[2]);
-    assert.deepEqual(createSessionPersistence().cartTransform.in(store.getState().cart, 'cart',
-      { auth: user }), { userId: 2, items: expected.byUserId[2] });
-    assert.deepEqual(restoreCart(expected), expected);
-  }
-  assert.equal(console.warn.mock.callCount(), 7);
+  activate(store, user);
+  store.dispatch(addItem({ userId: 2, product }));
+  store.dispatch(addItem({ userId: 2, product }));
+  store.dispatch(signOutUser());
+  assert.equal(readToken(), null);
+  assert.equal(store.getState().auth, null);
+  assert.equal(store.getState().cart, null);
+  const other = { id: 3, username: 'other' };
+  activate(store, other);
+  assert.deepEqual(store.getState().cart, { userId: 3, items: [] });
+  store.dispatch(addItem({ userId: 3, product: { ...product, price: 8 } }));
+  store.dispatch(signOutUser());
+  const fresh = storeForTest();
+  activate(fresh, user);
+  assert.deepEqual(fresh.getState().cart, { userId: 2, items: [product] });
+  assert.equal(getCart(3)[0].price, 8);
 });
 
-test('invalid cart structures restore empty carts and invalid user IDs do not discard valid owners', t => {
-  t.mock.method(console, 'warn', () => {});
-  for (const bad of [null, [], {}, { byUserId: null }, { byUserId: [] }]) {
-    const cart = restoreCart(bad);
-    assert.deepEqual(cart, { byUserId: {} });
-  }
-  for (const owner of ['02', '-1', '0', '1.5', 'abc']) {
-    const cart = restoreCart({ byUserId: { [owner]: [product], 3: [product] } });
-    assert.deepEqual(cart, { byUserId: { 3: [product] } });
-  }
-  assert.equal(console.warn.mock.callCount(), 10);
-});
-
-test('real persistence rewrites the active owner without exposing tokens in Redux state or actions', async t => {
+test('failed logout keeps the active user and saved cart until token removal succeeds', t => {
   mockTokenStorage(t);
-  const persistence = createSessionPersistence();
+  t.mock.method(console, 'error', () => {});
+  const store = storeForTest();
+  saveToken(token);
+  saveCart(user.id, [product]);
+  store.dispatch(setAuthenticatedUser({ user, items: getCart(user.id) }));
+  const remove = t.mock.method(localStorage, 'removeItem', () => {
+    throw new DOMException('Blocked', 'SecurityError');
+  });
+  assert.deepEqual(store.dispatch(signOutUser()), {
+    storageError: 'Cannot remove your saved session. Please try again.',
+  });
+  assert.deepEqual(store.getState().auth, user);
+  assert.deepEqual(store.getState().cart, { userId: user.id, items: [product] });
+  assert.equal(readToken(), token);
+  remove.mock.restore();
+  const unexpected = new TypeError('Unexpected error');
+  const unexpectedRemove = t.mock.method(localStorage, 'removeItem', () => { throw unexpected; });
+  assert.throws(() => store.dispatch(signOutUser()), error => error === unexpected);
+  assert.deepEqual(store.getState().auth, user);
+  unexpectedRemove.mock.restore();
+  assert.equal(store.dispatch(signOutUser()), null);
+  assert.equal(store.getState().auth, null);
+  assert.equal(store.getState().cart, null);
+  assert.equal(readToken(), null);
+  assert.deepEqual(getCart(user.id), [product]);
+});
+
+test('a failed cart write rolls back each mutation and retains the previously saved cart', t => {
+  mockTokenStorage(t);
+  t.mock.method(console, 'error', () => {});
+  const store = storeForTest();
+  saveCart(2, [product]);
+  store.dispatch(setAuthenticatedUser({ user, items: getCart(2) }));
+  const before = store.getState().cart;
+  const setItem = localStorage.setItem;
+  t.mock.method(localStorage, 'setItem', (key, value) => {
+    if (key === cartKey(2)) throw new DOMException('Blocked', 'QuotaExceededError');
+    setItem(key, value);
+  });
+  for (const action of [
+    addItem({ userId: 2, product }),
+    increaseQuantity({ userId: 2, productId: 1 }),
+    decreaseQuantity({ userId: 2, productId: 1 }),
+    removeItem({ userId: 2, productId: 1 }),
+  ]) {
+    assert.throws(() => store.dispatch(action), CartStorageError);
+    assert.equal(store.getState().cart, before);
+    assert.deepEqual(getCart(2), [product]);
+  }
+});
+
+test('saved cart validation discards invalid data without affecting other owners', t => {
+  mockTokenStorage(t);
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  saveCart(3, [product]);
+  for (const invalid of [
+    'invalid json', JSON.stringify(null), JSON.stringify([product, product]),
+    JSON.stringify([{ ...product, quantity: 0 }]), JSON.stringify([{ ...product, price: -1 }]),
+  ]) {
+    localStorage.setItem(cartKey(2), invalid);
+    assert.deepEqual(getCart(2), []);
+    assert.deepEqual(getCart(3), [product]);
+  }
+  assert.throws(() => saveCart(2, [{ ...product, quantity: 0 }]), CartStorageError);
+});
+
+test('a quantity that cannot be represented safely is not saved or kept in Redux', t => {
+  mockTokenStorage(t);
+  t.mock.method(console, 'error', () => {});
+  const maximum = { ...product, quantity: Number.MAX_SAFE_INTEGER };
+  saveCart(2, [maximum]);
+  const store = storeForTest();
+  store.dispatch(setAuthenticatedUser({ user, items: getCart(2) }));
+  assert.throws(() => store.dispatch(increaseQuantity({ userId: 2, productId: 1 })), CartStorageError);
+  assert.deepEqual(store.getState().cart.items, [maximum]);
+  assert.deepEqual(getCart(2), [maximum]);
+});
+
+test('storage read errors are not mistaken for an empty cart', t => {
+  mockTokenStorage(t);
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(localStorage, 'getItem', () => { throw new DOMException('Blocked', 'SecurityError'); });
+  assert.throws(() => getCart(2), CartStorageError);
+});
+
+test('only the saved limit is restored from an old Redux Persist entry', async t => {
+  mockTokenStorage(t);
+  saveCart(2, [product]);
+  const saved = JSON.stringify({
+    settings: '15',
+    auth: JSON.stringify({ token, user }),
+    cart: 'invalid legacy cart data',
+  });
+  let stored = saved;
+  const storage = {
+    getItem: async () => stored,
+    setItem: async (_key, value) => { stored = value; },
+    removeItem: async () => { stored = null; },
+  };
+  const actions = [];
+  const reducer = persistReducer({
+    key: 'happy-marketplace', storage, whitelist: ['settings'],
+    transforms: [settingsTransform], getStoredState: getSavedSettings,
+  }, combineReducers({ auth: authReducer, cart: cartReducer, settings: settingsReducer }));
+  const store = configureStore({
+    reducer,
+    middleware: defaults => defaults({ serializableCheck: false }).concat(() => next => action => {
+      if (action.type === REHYDRATE) actions.push(action);
+      return next(action);
+    }),
+  });
+  let persistor;
+  await new Promise(resolve => { persistor = persistStore(store, null, resolve); });
+  try {
+    assert.equal(store.getState().settings, 15);
+    assert.equal(store.getState().auth, null);
+    assert.equal(store.getState().cart, null);
+    assert.equal(JSON.stringify(actions).includes(token), false);
+    assert.deepEqual(getCart(2), [product]);
+    assert.equal(readToken(), null);
+    await persistor.flush();
+    assert.equal(JSON.parse(stored).settings, '15');
+  } finally {
+    persistor.pause();
+  }
+});
+
+test('a failed settings read pauses saving without overwriting the saved entry', async t => {
+  t.mock.method(console, 'error', () => {});
+  const original = JSON.stringify({ settings: '15' });
+  let stored = original;
+  const storage = {
+    getItem: async () => { throw new Error('Storage unavailable'); },
+    setItem: async (_key, value) => { stored = value; },
+    removeItem: async () => { stored = null; },
+  };
+  const reducer = persistReducer({
+    key: 'happy-marketplace', storage, whitelist: ['settings'],
+    transforms: [settingsTransform], getStoredState: getSavedSettings,
+  }, combineReducers({ settings: settingsReducer }));
+  const store = configureStore({
+    reducer,
+    middleware: defaults => defaults({ serializableCheck: false }).concat(pauseOnSettingsReadFailure),
+  });
+  let persistor;
+  await new Promise(resolve => { persistor = persistStore(store, null, resolve); });
+  try {
+    store.dispatch(setProductLimit(10));
+    await persistor.flush();
+    assert.equal(stored, original);
+  } finally {
+    persistor.pause();
+  }
+});
+
+test('Redux Persist saves only settings', async t => {
+  mockTokenStorage(t);
   let saved = null;
   const storage = {
     getItem: async () => saved,
@@ -122,100 +214,24 @@ test('real persistence rewrites the active owner without exposing tokens in Redu
     removeItem: async () => { saved = null; },
   };
   const reducer = persistReducer({
-    key: 'test', storage, whitelist: ['cart', 'settings'],
-    transforms: [...persistence.transforms, settingsTransform],
+    key: 'test', storage, whitelist: ['settings'], transforms: [settingsTransform],
   }, combineReducers({ auth: authReducer, cart: cartReducer, settings: settingsReducer }));
-  const actions = [];
   const store = configureStore({
     reducer,
-    middleware: defaults => defaults({ serializableCheck: false }).concat(
-      () => next => action => {
-        if (signOut.match(action)) removeToken();
-        actions.push(action);
-        return next(action);
-      }, accessMiddleware),
+    middleware: defaults => defaults({ serializableCheck: false }).concat(accessMiddleware),
   });
   let persistor;
   await new Promise(resolve => { persistor = persistStore(store, null, resolve); });
-  const readSaved = async () => {
+  try {
+    store.dispatch(setAuthenticatedUser({ user, items: [] }));
+    store.dispatch(addItem({ userId: 2, product }));
     await persistor.flush();
     const root = JSON.parse(saved);
-    assert.equal(Object.hasOwn(root, 'auth'), false);
-    assert.equal(JSON.stringify(store.getState()).includes(token), false);
-    assert.equal(JSON.stringify(actions).includes(token), false);
-    assert.equal(JSON.stringify(root).includes(token), false);
     assert.equal(JSON.parse(root.settings), 20);
-    return JSON.parse(root.cart);
-  };
-  try {
-    assert.equal(await readSaved(), null);
-    saveToken(token);
-    store.dispatch(setAuthenticatedUser(user));
-    assert.deepEqual(await readSaved(), { userId: 2, items: [] });
-    store.dispatch(addItem({ userId: 2, product }));
-    const ownItems = store.getState().cart.byUserId[2];
-    assert.deepEqual(await readSaved(), { userId: 2, items: ownItems });
-    store.dispatch(signOut());
-    assert.equal(store.getState().auth, null);
-    assert.equal(store.getState().cart.byUserId[2], ownItems);
-    assert.equal(await readSaved(), null);
-    assert.equal(readToken(), null);
-    const otherUser = { id: 3, username: 'other' };
-    saveToken('another-verified-token');
-    store.dispatch(setAuthenticatedUser(otherUser));
-    assert.deepEqual(await readSaved(), { userId: 3, items: [] });
-    store.dispatch(addItem({ userId: 3, product }));
-    const otherItems = store.getState().cart.byUserId[3];
-    assert.deepEqual(await readSaved(), { userId: 3, items: otherItems });
-    saveToken(token);
-    store.dispatch(setAuthenticatedUser(user));
-    assert.deepEqual(await readSaved(), { userId: 2, items: ownItems });
-    assert.equal(store.getState().cart.byUserId[3], otherItems);
-    store.dispatch(signOut());
-    store.dispatch(signOut());
-    assert.equal(await readSaved(), null);
-  } finally {
-    persistor.pause();
-  }
-});
-
-test('resetting pending restoration clears token storage and the saved cart while Redux auth is already null', async t => {
-  mockTokenStorage(t);
-  const persistence = createSessionPersistence();
-  let saved = JSON.stringify({
-    cart: JSON.stringify({ token, userId: 2, items: [product] }),
-    settings: '20', _persist: JSON.stringify({ version: -1, rehydrated: true }),
-  });
-  const storage = {
-    getItem: async () => saved,
-    setItem: async (_key, value) => { saved = value; },
-    removeItem: async () => { saved = null; },
-  };
-  const actions = [];
-  const store = configureStore({
-    reducer: persistReducer({ key: 'test', storage, whitelist: ['cart', 'settings'],
-      transforms: [...persistence.transforms, settingsTransform] },
-    combineReducers({ auth: authReducer, cart: cartReducer, settings: settingsReducer })),
-    middleware: defaults => defaults({ serializableCheck: false }).concat(() => next => action => {
-      if (signOut.match(action)) removeToken();
-      actions.push(action);
-      return next(action);
-    }),
-  });
-  let persistor;
-  await new Promise(resolve => { persistor = persistStore(store, null, resolve); });
-  try {
-    await persistor.flush();
-    assert.equal(store.getState().auth, null);
-    assert.equal(readToken(), token);
-    assert.deepEqual(JSON.parse(JSON.parse(saved).cart), { userId: 2, items: [product] });
-    assert.equal(JSON.stringify(store.getState()).includes(token), false);
-    assert.equal(JSON.stringify(actions).includes(token), false);
-    store.dispatch(signOut());
-    await persistor.flush();
-    assert.equal(JSON.parse(JSON.parse(saved).cart), null);
-    assert.equal(readToken(), null);
-    assert.deepEqual(store.getState().cart, { byUserId: { 2: [product] } });
+    assert.equal(Object.hasOwn(root, 'cart'), false);
+    assert.equal(Object.hasOwn(root, 'auth'), false);
+    assert.equal(JSON.stringify(root).includes(token), false);
+    assert.deepEqual(getCart(2), [{ ...product, quantity: 1 }]);
   } finally {
     persistor.pause();
   }

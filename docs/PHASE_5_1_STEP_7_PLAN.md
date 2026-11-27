@@ -1,5 +1,15 @@
 # 5.1.1 Step 7 - Save and restore sessions and user carts safely
 
+**Current follow-up:** Redux now keeps only the active cart, while separate
+localStorage keys retain all user carts. Old embedded carts and tokens are no
+longer migrated; the saved product limit remains supported.
+Cart/session failures are visible; failed settings reads are logged and pause
+saving without a settings error screen. Earlier descriptions of Redux `byUserId`,
+active-only persistence, and logout losing carts below are historical. See the
+[current architecture](ARCHITECTURE.md).
+AuthProvider now owns both login and verification; the verification Retry
+described in earlier sections was removed at the user's request.
+
 ## Status
 
 | Part | Current state |
@@ -8,33 +18,33 @@
 | 7B - Restore coordination | Implemented and checked |
 | 7C - Startup UI and access | Implemented and checked; keyboard/focus work deferred |
 | 7D - Agreed acceptance | Completed, including isolated browser process restart |
-| Step 8 - Storage failures | Not implemented |
+| Step 8 - Storage failures | Cart/session failures are visible; settings read failures pause saving and are logged, without settings error UI |
 
-The user-only Redux follow-up is implemented: Redux auth contains only ID/username.
-[tokenStorage](../src/services/tokenStorage.ts) owns the separate
-`happy-marketplace-token` key. Redux Persist keeps one
-`{ userId, items }` cart or null, plus the numeric limit.
-The resolved user and other users' carts are not saved. The previous token/cart
-format remains readable, moving embedded tokens to the separate key and using
-only the token owner's validated cart. Tokens never enter Redux state/actions.
-Logout clears the saved snapshot and Redux auth, retaining all carts in memory.
-Relogin without refresh saves that user's memory cart and a new token separately. Refresh
-restores only the saved owner; signed-out refresh loses all memory carts.
+Redux auth contains only ID/username, and Redux cart contains the current owner's
+items or null. [tokenStorage](../src/services/tokenStorage.ts) owns the separate
+token key; [cartStorage](../src/services/cartStorage.ts) saves per-user carts.
+Redux Persist saves the limit only. Logout clears Redux auth/cart and token, but
+keeps every saved cart. Previous embedded carts and tokens are ignored before
+rehydration. Tokens never enter Redux state/actions.
 
-**Current request-state follow-up:** verification status/error and
-Retry/reset now belong to one React hook under AuthProvider, not Redux.
-The current 26 native tests cover data/service/persistence boundaries; browser
-checks cover request ordering, Retry, cancellation, and logout/new login.
+**Current request-state follow-up:** authentication status, errors, and
+cancellation belong to AuthProvider, not Redux. Verification has no Retry.
+The focused persistence tests cover current cart and settings storage boundaries.
+The full suite currently has stale auth imports. Earlier browser checks covered
+request ordering, Retry, cancellation, and logout/new login.
 Historical test counts below describe their original delivery.
 
 Step 7 is complete for the agreed scope. Keyboard/focus behavior was explicitly
 deferred by the user; it is not implemented or verified by this completion.
-Step 8 remains future work; invalid-cart recovery was replaced with discard-on-restore.
+Broader Step 8 review remains future work; invalid-cart recovery was replaced with discard-on-restore.
 
 Read with the [implemented Steps 1-6](PHASE_5_1_FEATURE_PLAN.md),
 [architecture](ARCHITECTURE.md), and [roadmap](IMPLEMENTATION_PHASES.md).
 
 ## 1. Implemented: 7A - Saved fields and guards
+
+This section describes the original Step 7A implementation; the current
+storage setup is summarized above.
 
 ### 1.1 Why this was needed
 
@@ -109,15 +119,15 @@ Redux request fields to restore. Login and verification each start fresh in Reac
 While verification is pending or awaiting network Retry, the token stays in its
 own key and the cart transform preserves its owner's validated items.
 The verification hook tracks checking/errors/Retry, not a token candidate.
-Sign-out middleware removes the token key. Login/logout also
+The current logout thunk removes the token key. Earlier login/logout also
 return a new cart reference without changing `byUserId` contents, so persistence
 rewrites the snapshot even when auth is already null or no items changed.
 The next saved cart after logout/reset is null; the limit remains saved.
 This fixes the earlier token-removal issue. Redux contains only the resolved
 `{ id, username }`, and no token appears in data actions or restored actions.
 Login verifies identity/cancellation, saves the token, then dispatches user data.
-Token save failures reject login and show a local error. The helper logs storage
-DOMExceptions without secrets and throws `TokenStorageError`; broader persistence
+Token save failures stop login and show a local error. The caller handles storage
+DOMExceptions without secrets and reports the failure; broader persistence
 storage/JSON failure handling remains Step 8.
 
 The API identity lookup is the connected 7B work described in section 2, not
@@ -220,11 +230,9 @@ refresh without working login restoration. The completion review kept it rather
 than adding another restoration system.
 
 [authSlice](../src/store/authSlice.ts) now holds only the verified session.
-[useTokenVerification](../src/providers/AuthProvider.tsx) owns the unverified
-checking/error, Retry, and reset in React, without a token candidate. AuthProvider invokes it once
-and shares its result; consumers do not start their own verification requests.
-The hook is private inside AuthProvider. The separate context has an explicit
-value type; `src/hooks` is for reusable custom hooks.
+[AuthProvider](../src/context/AuthProvider.tsx) owns checking/error, login,
+logout, and startup verification in React, without a token candidate. It shares
+its explicit context value; consumers do not start their own verification requests.
 
 ```ts
 auth: AppUser | null
@@ -237,7 +245,7 @@ Redux Persist reads storage
   -> transforms validate carts/limit and move previous embedded tokens to their own key
   -> Redux auth starts as null
   -> PersistGate opens, AuthProvider's hook calls verifyToken
-  -> verifyToken reads token storage; resolveSession requests GET /users/{user ID}
+  -> verifyToken reads token storage; getUserDetails requests GET /users/{user ID}
   -> mapped API identity must match token identity
   -> current request succeeds: dispatch setAuthenticatedUser with only ID/username
   -> existing selectors expose only that user's cart

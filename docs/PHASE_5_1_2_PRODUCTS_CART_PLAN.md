@@ -1,8 +1,15 @@
 # 5.1.2 - Products and cart integration
 
+**Current cart follow-up:** Redux holds only the active cart; separate
+localStorage keys save all users' carts. Legacy embedded formats are not migrated and
+cart/session storage failures are visible. Failed settings reads are logged
+and pause saving without an in-app message. Older cart/persistence descriptions below are
+historical; see the [current architecture](ARCHITECTURE.md). Product fetching
+behavior is unchanged.
+
 **Steps 1-10 are implemented and checked for their agreed scope.
-Storage failures, production-host verification, and deferred keyboard/focus
-and broader accessibility work remain separate.**
+Production-host verification, deferred keyboard/focus, and broader
+accessibility work remain separate.**
 
 This guide describes the concrete changes proposed for replacing sample products
 with API products. It explains the files, communication, checks, and stopping
@@ -57,9 +64,9 @@ not Redux carts; relogin in the same app restores the memory cart. Refresh resto
 only the saved owner. That delivery had 25 tests, with browser checks for this
 lifecycle, verification Retry/reset, and previous token/cart compatibility.
 The user-only Redux follow-up now uses `{ id, username }` auth, a separate token
-storage helper, and a token-free `{ userId, items }` saved cart. All 26 current
-tests and browser login/logout/relogin, refresh, Retry/reset, admin, and failed
-token-save checks pass. Earlier token-containing shapes below are historical.
+storage helper, and a token-free `{ userId, items }` saved cart. That delivery
+had 26 tests. The later active-cart follow-up supersedes that saved shape and
+has 31 tests. Earlier token-containing shapes below are historical.
 
 Step 5-7 implementation details and test counts below record the original
 Redux-request-state delivery, superseded by this follow-up. Presentation and
@@ -76,9 +83,8 @@ current hook/session/persistence boundaries.
 - [ProductCard](../src/components/productCard/ProductCard.tsx) has catalogue/cart
   variants, ratings, prices, quantity controls, and the guest login dialog.
   Images fit without cropping/stretching; failed images show a local placeholder.
-- [cartSlice](../src/store/cartSlice.ts) keeps usable carts in `byUserId`, without
-  recovery metadata. Login/logout change its reference, not contents, so
-  persistence rewrites the active-user session even without item changes.
+- [cartSlice](../src/store/cartSlice.ts) keeps only the current owner's cart.
+  Login/restoration loads it; logout clears it without removing saved carts.
 - [settingsSlice](../src/store/settingsSlice.ts) currently stores a number, not
   a settings object. Admin keeps its slider draft locally and commits to Redux.
 - [ApiProduct](../src/types/apiTypes.ts) is a separate backend contract.
@@ -97,8 +103,8 @@ current hook/session/persistence boundaries.
 - Restoration failures belong to Account. Invalid saved carts are discarded
   without a Cart alert; invalid saved limits automatically become 20 without a UI warning.
 
-**Still pending:** 5.1.1 Step 8 storage read/write/JSON failure handling,
-production-host verification, and deferred keyboard/focus and broader
+**Still pending:** broader storage-failure review, production-host verification,
+and deferred keyboard/focus and broader
 accessibility acceptance. Image presentation is approved and delivered.
 
 Keep the existing layout and working cart behavior. Do not rebuild them simply

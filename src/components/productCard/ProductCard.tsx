@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { UnknownAction } from '@reduxjs/toolkit';
 import AddShoppingCartIcon from '@mui/icons-material/AddShoppingCart';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -15,13 +16,15 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Rating from '@mui/material/Rating';
 import Typography from '@mui/material/Typography';
+import Alert from '@mui/material/Alert';
 import { Link } from 'react-router';
 import { useAppDispatch, useAppSelector } from '../../hooks/useStore';
 import { addItem, decreaseQuantity, increaseQuantity, removeItem } from '../../store/cartSlice';
 import './ProductCard.css';
 import { calculateTotal, usdFormatter } from '../../services/currency';
 import type { CartItem, Product } from '../../types/productTypes';
-import { useAuthVerification } from '../../authentication/authVerificationContext';
+import { useAuth } from '../../context/authContext';
+import { CartStorageError } from '../../services/cartStorage';
 
 export type ProductCardProps =
   | { variant: 'catalogue'; product: Product }
@@ -30,15 +33,29 @@ export type ProductCardProps =
 function ProductCard(props: ProductCardProps) {
   const [loginDialogOpen, setLoginDialogOpen] = useState(false);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
   const dispatch = useAppDispatch();
   const authenticatedUser = useAppSelector(state => state.auth);
-  const isCheckingSavedLogin = useAuthVerification().status !== 'idle';
+  const authStatus = useAuth().status;
+  const isCheckingSavedLogin = authStatus === 'checkingSavedLogin' || authStatus === 'savedLoginCheckFailed'
+    || authStatus === 'logoutFailed';
   const isCart = props.variant === 'cart';
   const displayedProduct = isCart ? props.item : props.product;
   const isImageUnavailable = failedImageUrl === displayedProduct.image;
 
+  const updateCart = (action: UnknownAction) => {
+    try {
+      dispatch(action);
+      setCartError(null);
+    } catch (error) {
+      if (!(error instanceof CartStorageError)) throw error;
+      setCartError(error.message);
+    }
+  };
+
   return (
     <Card component="article" variant="outlined" className={`product-card product-card--${props.variant}`}>
+      {cartError && <Alert severity="error" onClose={() => setCartError(null)}>{cartError}</Alert>}
       {isImageUnavailable ? (
         <Typography
           component="div"
@@ -88,13 +105,13 @@ function ProductCard(props: ProductCardProps) {
           <div className="product-cart-controls">
             <div className="product-quantity" role="group">
               <IconButton
-                onClick={() => dispatch(decreaseQuantity({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
+                onClick={() => updateCart(decreaseQuantity({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
               >
                 <RemoveIcon />
               </IconButton>
               <Typography component="span">{props.item.quantity}</Typography>
               <IconButton
-                onClick={() => dispatch(increaseQuantity({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
+                onClick={() => updateCart(increaseQuantity({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
               >
                 <AddIcon />
               </IconButton>
@@ -104,7 +121,7 @@ function ProductCard(props: ProductCardProps) {
             </Typography>
             <IconButton
               color="error"
-              onClick={() => dispatch(removeItem({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
+              onClick={() => updateCart(removeItem({ userId: authenticatedUser.id, productId: displayedProduct.id }))}
             >
               <DeleteIcon />
             </IconButton>
@@ -119,7 +136,7 @@ function ProductCard(props: ProductCardProps) {
           startIcon={<AddShoppingCartIcon />}
           onClick={() => {
             if (!authenticatedUser) setLoginDialogOpen(true);
-            else dispatch(addItem({ userId: authenticatedUser.id, product: props.product }));
+            else updateCart(addItem({ userId: authenticatedUser.id, product: props.product }));
           }}
         >
           Add to cart

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import Button from '@mui/material/Button';
 import Alert from '@mui/material/Alert';
@@ -11,16 +11,15 @@ import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { Navigate } from 'react-router';
 import { useAppSelector } from '../hooks/useStore';
-import { useLogin } from '../hooks/useLogin';
-import { useAuthVerification } from '../authentication/authVerificationContext';
+import { useAuth } from '../context/authContext';
 import './Pages.css';
 import './LoginPage.css';
 
 function LoginPage() {
   const authenticatedUser = useAppSelector(state => state.auth);
-  const { isLoading: isLoggingIn, error, submit } = useLogin();
-  const savedLogin = useAuthVerification();
-  const isCheckingSavedLogin = savedLogin.status === 'checking';
+  const { status, error, login, logout, cancelLogin } = useAuth();
+  const isCheckingSavedLogin = status === 'checkingSavedLogin';
+  const isLoggingIn = status === 'loggingIn';
   const [showPassword, setShowPassword] = useState(false);
   const { register, handleSubmit, reset, control, formState: { errors } } = useForm({
     defaultValues: {
@@ -34,9 +33,13 @@ function LoginPage() {
   });
 
   const onSubmit = handleSubmit(async credentials => {
-    await submit(credentials);
+    await login(credentials);
     reset();
   });
+
+  useEffect(() => {
+    return cancelLogin;
+  }, [cancelLogin]);
 
   if (authenticatedUser) return <Navigate to="/products" replace />;
 
@@ -46,17 +49,17 @@ function LoginPage() {
         Your account
       </Typography>
       {isCheckingSavedLogin && <CircularProgress />}
-      {savedLogin.status === 'failed' && (
+      {status === 'savedLoginCheckFailed' && (
         <Alert
           severity="error"
-          action={<Button color="inherit" onClick={savedLogin.reset}>Sign in</Button>}
+          action={<Button color="inherit" onClick={logout}>Sign in</Button>}
         >
-          {savedLogin.error}
+          {error}
         </Alert>
       )}
-      {savedLogin.status === 'idle' && (
+      {(status === 'idle' || status === 'loggingIn' || status === 'loginFailed') && (
       <form className="login-form" onSubmit={onSubmit} noValidate>
-        {error && <Alert severity="error">{error}</Alert>}
+        {status === 'loginFailed' && <Alert severity="error">{error}</Alert>}
         <TextField
           {...register("username", {
             required: "Enter your username",

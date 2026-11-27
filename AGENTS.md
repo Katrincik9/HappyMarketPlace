@@ -1,13 +1,13 @@
 # Project context and working instructions
 
-Read these documents before planning or changing this project:
+Use these documents as project context before planning or changing code:
 
-1. [Project overview](docs/PROJECT_OVERVIEW.md): requirements, scope, current state,
-   deliberate UI deferrals, and unresolved product decisions.
-2. [Architecture](docs/ARCHITECTURE.md): current implementation and intended
-   React/Redux/service boundaries based on the supplied architecture diagram.
-3. [Implementation phases](docs/IMPLEMENTATION_PHASES.md): detailed checklists,
-   dependencies, acceptance criteria, and next steps.
+1. [Project overview](docs/PROJECT_OVERVIEW.md): purpose, requirements, and a
+   concise implementation status.
+2. [Architecture](docs/ARCHITECTURE.md): how the current application is
+   organized and how its main parts work together.
+3. [Implementation phases](docs/IMPLEMENTATION_PHASES.md): progress, acceptance
+   status, and next steps.
 
 ## Working approach
 
@@ -32,23 +32,19 @@ Read these documents before planning or changing this project:
 
 ## Repository conventions
 
-- Use React and TypeScript, MUI components where useful, and plain CSS.
-- Keep application styles inside `@layer app`; MUI's `mui` layer is ordered first.
-- Keep component CSS beside its component. Header, mobile navigation, and
-  desktop navigation have separate stylesheets.
-- Keep only reusable UI components in `src/components`. Page components and
-  their styles live separately in `src/pages`.
-- Shared types live in `src/types`; static menu/sample data live in
-  `src/constants`; logo and sample illustrations live in `src/assets`.
-- Use React Router's BrowserRouter with `/products`, `/cart`, `/admin`, and
+- Use React and TypeScript, MUI components, and plain CSS. Keep application
+  styles inside `@layer app`, ordered after MUI's `mui` layer.
+- Keep component styles beside their components. Put reusable UI in
+  `src/components`; put route-level pages and their styles in `src/pages`.
+  Store shared types in `src/types`, constants in `src/constants`, assets in
+  `src/assets`, and reusable hooks or context in `src/hooks` and `src/context`.
+- Use React Router's `BrowserRouter` with `/products`, `/cart`, `/admin`, and
   `/account`. `/` redirects to `/products`; unknown URLs show Page not found.
-  Use Link/NavLink for navigation and useNavigate for form redirects. Derive
-  menu selection from the URL; do not restore page-selection context or store
-  the current page in Redux. Keep the drawer's open/close state local.
-- Production hosting must serve `index.html` for app paths so direct links and
-  refresh work. Preserve normal handling for actual asset requests.
-- Reuse existing patterns without introducing unnecessary wrappers or abstractions.
-- Use the repository's `eslint.config.js`; it currently checks TS/TSX, not CSS.
+  Use `Link`/`NavLink` for navigation and `useNavigate` for programmatic
+  redirects. Derive menu selection from the URL and keep drawer state local.
+- Production hosting must serve `index.html` for app paths while preserving
+  normal handling for asset requests.
+- Follow existing patterns and the repository's `eslint.config.js`.
 - Never store passwords or real secrets in source code or browser storage.
 
 ## Verification and documentation

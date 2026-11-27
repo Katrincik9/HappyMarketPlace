@@ -12,7 +12,7 @@ import cartReducer, {
 } from '../src/store/cartSlice.ts';
 import settingsReducer, { setProductLimit } from '../src/store/settingsSlice.ts';
 import { accessMiddleware } from '../src/store/accessMiddleware.ts';
-import { createSessionPersistence } from '../src/store/persistence.ts';
+import { getCart } from '../src/services/cartStorage.ts';
 import { saveToken } from '../src/services/tokenStorage.ts';
 import { mockTokenStorage } from './helpers/tokenStorage.mjs';
 
@@ -48,7 +48,7 @@ function createCartStore(userId, cart) {
       auth: userId === undefined ? null : {
         id: userId, username: `api-user-${userId}`,
       },
-      ...(cart === undefined ? {} : { cart }),
+      cart: cart === undefined ? (userId === undefined ? null : { userId, items: [] }) : cart,
     },
     middleware: defaults => defaults().concat(accessMiddleware),
   });
@@ -71,12 +71,7 @@ test('mapped API additions persist compact snapshots without repricing on a late
   };
   assert.deepEqual(selectCartItems(store.getState()), [snapshot]);
   assert.equal(selectCartTotal(store.getState()), 59.97);
-  const persistence = createSessionPersistence();
-  const saved = persistence.cartTransform.in(store.getState().cart, 'cart', store.getState());
-  assert.deepEqual(saved, { userId: 2, items: [snapshot] });
-  assert.deepEqual(persistence.cartTransform.out(JSON.parse(JSON.stringify(saved)), 'cart', {}), {
-    byUserId: { 2: [snapshot] },
-  });
+  assert.deepEqual(getCart(2), [snapshot]);
   assert.deepEqual(requests.map(({ method, url }) => [method, url]), [
     ['get', '/products'], ['get', '/products'],
   ]);
@@ -96,17 +91,17 @@ test('API cart mutations stay owner-checked and the same API ID is independent f
   ];
   for (const action of crossUser) {
     assert.throws(() => owner.dispatch(action), /only change your own cart/);
-    assert.equal(owner.getState().cart.byUserId, original.byUserId);
+    assert.equal(owner.getState().cart, original);
   }
   const guest = createCartStore(undefined, original);
   for (const action of crossUser) {
     assert.throws(() => guest.dispatch(action), /Log in/);
     assert.equal(guest.getState().cart, original);
   }
-  const other = createCartStore(3, original);
+  const other = createCartStore(3);
   other.dispatch(addItem({ userId: 3, product: mapped }));
   other.dispatch(increaseQuantity({ userId: 3, productId: mapped.id }));
-  assert.equal(other.getState().cart.byUserId[2], original.byUserId[2]);
+  assert.deepEqual(getCart(2), original.items);
   assert.equal(selectCartItems(other.getState())[0].quantity, 2);
   assert.equal(selectCartTotal(other.getState()), 39.98);
   other.dispatch(decreaseQuantity({ userId: 3, productId: mapped.id }));
@@ -115,10 +110,10 @@ test('API cart mutations stay owner-checked and the same API ID is independent f
   other.dispatch(addItem({ userId: 3, product: mapped }));
   other.dispatch(removeItem({ userId: 3, productId: mapped.id }));
   assert.deepEqual(selectCartItems(other.getState()), []);
-  assert.equal(other.getState().cart.byUserId[2], original.byUserId[2]);
+  assert.deepEqual(getCart(2), original.items);
   owner.dispatch(signOut());
   assert.deepEqual(selectCartItems(owner.getState()), []);
-  assert.equal(owner.getState().cart.byUserId, original.byUserId);
+  assert.equal(owner.getState().cart, null);
   assert.deepEqual(requests.map(({ method, url }) => [method, url]), [['get', '/products']]);
 });
 
@@ -139,8 +134,7 @@ test('a lower catalogue limit and request failure preserve hidden cart snapshots
   for (let count = 0; count < 3; count++) store.dispatch(addItem({ userId: 1, product: hidden }));
   for (let count = 0; count < 2; count++) store.dispatch(addItem({ userId: 1, product: smaller[0] }));
   const original = store.getState().cart;
-  const persistence = createSessionPersistence();
-  const saved = persistence.cartTransform.in(original, 'cart', store.getState());
+  const saved = getCart(1);
   assert.equal(selectCartTotal(store.getState()), 68.97);
 
   store.dispatch(setProductLimit(10));
@@ -154,11 +148,10 @@ test('a lower catalogue limit and request failure preserve hidden cart snapshots
   await assert.rejects(getProducts(store.getState().settings), /Synthetic catalogue failure/);
   assert.equal(store.getState().cart, original);
   assert.equal(selectCartTotal(store.getState()), 68.97);
-  assert.deepEqual(persistence.cartTransform.in(store.getState().cart, 'cart', store.getState()), saved);
-  assert.deepEqual(persistence.cartTransform.out(JSON.parse(JSON.stringify(saved)), 'cart', {}), original);
+  assert.deepEqual(getCart(1), saved);
   store.dispatch(signOut());
   assert.deepEqual(selectCartItems(store.getState()), []);
-  assert.equal(store.getState().cart.byUserId, original.byUserId);
+  assert.equal(store.getState().cart, null);
   assert.equal(store.getState().settings, 10);
   assert.deepEqual(requests.map(({ params }) => params.limit), [20, 10, 10, 10]);
 });

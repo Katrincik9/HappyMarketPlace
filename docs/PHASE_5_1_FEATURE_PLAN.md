@@ -1,18 +1,21 @@
 # 5.1.1 - Implemented login steps
 
+**Current cart follow-up:** Redux keeps only the active cart; localStorage keeps
+separate carts for all users. Legacy carts are not migrated and cart/session storage
+failures are visible. Settings failures have no in-app message; failed reads
+are logged and pause saving. Earlier `byUserId` and persistence descriptions below are historical;
+see the [current architecture](ARCHITECTURE.md).
+
 Steps 1-6 are implemented and explained here.
 [Step 7 notes](PHASE_5_1_STEP_7_PLAN.md) describe the delivered persistence and
 restoration flow, including browser restart checks. Keyboard/focus work is
 deferred by the user; Steps 8-9 remain unfinished.
 
-**Current request-state follow-up:** Redux auth now contains only
-`AppUser | null` (ID/username, no token). [useLogin](../src/hooks/useLogin.ts) owns only
-`isLoading`, `error`, submission, and cancellation/unmount cleanup, without store
-subscriptions or auth tracking. The sign-in thunk saves the verified user after
-checking cancellation. LoginPage keeps the existing verification and redirect guards.
-[AuthProvider](../src/providers/AuthProvider.tsx) owns one shared token-verification
-hook. Token verification reads the separate stored token and returns only mapped
-user data. Leaving Account cancels login and drops its error. Failed submissions
+**Current request-state follow-up:** Redux auth contains only
+`AppUser | null` (ID/username, no token).
+[AuthProvider](../src/context/AuthProvider.tsx) owns shared authentication status,
+errors, login, logout, and startup verification. The existing thunks still verify
+and save user/cart data. Leaving Account cancels login and drops its error. Failed submissions
 still clear both fields, so retry requires re-entry. Older Step 3/5 request-state,
 request-ID, `clearLoginError`, and test-count descriptions below record the
 original delivery, not the current interfaces. See the
@@ -72,14 +75,15 @@ The users API can return passwords and other fields we must not retain.
 
 ### Identity helpers
 
-[session.ts](../src/services/session.ts) contains two functions:
+[tokenDecoder.ts](../src/services/tokenDecoder.ts) contains `getUserFromToken`:
 
-1. `readTokenIdentity` reads the token's middle part, checks its fields, and
-   returns only the user ID and username. It reports bad token data as an error.
-   The decoding supports names with non-English letters too.
-2. `resolveSession(token)` reads the identity, requests that user from the
-   backend, and builds a session from the mapped user. It rejects missing,
-   invalid, or mismatched users. It returns a promise because it makes a request.
+It reads the token's middle part, checks its fields, and returns only the user ID
+and username. It reports bad token data as an error. The decoding supports names
+with non-English letters too.
+
+[authApi.ts](../src/services/api/authApi.ts) contains `getUserDetails(token)`,
+which reads the identity, requests that user, and returns the mapped user only
+when both identity fields match. It rejects missing, invalid, or mismatched users.
 
 [validation.ts](../src/services/validation.ts) contains the small shared field
 checks and the error type used by these helpers.
@@ -90,12 +94,14 @@ checks and the error type used by these helpers.
 Fake Store API address and a 10-second timeout. Axios is the library that sends
 HTTP requests.
 
-[authApi.ts](../src/services/api/authApi.ts) adds two functions:
+[authApi.ts](../src/services/api/authApi.ts) provides:
 
 - `login(credentials)` sends `POST /auth/login` with only username/password.
   It checks the response and returns a new object containing only the token.
 - `getUser(id)` sends `GET /users/{id}`, checks the returned user, and returns
   a new object containing only ID and username. No users list is downloaded.
+- `getUserDetails(token)` combines token identity reading and the user request,
+  then checks that the returned identity matches.
 
 We read response data as `unknown`: the server's data must be checked before
 we use it. The field checks confirm the API types; mapping then picks the app
@@ -109,12 +115,12 @@ The complete service flow is:
 
 ```ts
 const { token } = await login(credentials);
-const session = await resolveSession(token);
+const user = await getUserDetails(token);
 ```
 
 ```text
 POST /auth/login -> token -> read ID -> GET /users/{id}
-  -> map user -> match ID and username -> create session
+  -> map user -> match ID and username -> return user
 ```
 
 The login request checks credentials. The public user request retrieves the user;
@@ -183,7 +189,7 @@ dispatch(signIn(credentials))
   -> trim the username, but leave the password unchanged
   -> POST /auth/login through login()
   -> stop if logout or another attempt made this request obsolete
-  -> await resolveSession(token)
+  -> await getUserDetails(token)
        -> decode the token's ID/username
        -> GET /users/{id}
        -> validate and map the returned user

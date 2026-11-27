@@ -15,6 +15,4 @@ export type CartItem = Pick<Product, 'id' | 'title' | 'category' | 'image' | 'pr
   quantity: number;
 };
 
-export type CartState = {
-  byUserId: Partial<Record<number, CartItem[]>>;
-};
+export type CartState = { userId: number; items: CartItem[] } | null;

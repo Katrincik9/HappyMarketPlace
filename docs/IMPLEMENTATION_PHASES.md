@@ -27,7 +27,7 @@ proposed approach and wait for user approval. Work one agreed step at a time.
 | 2. Products UI | In progress | Foundation |
 | 3. Remaining interfaces | Account/cart/Admin routes; role-aware menus, guards, identity, Logout, guest dialog | Shared shell and UI conventions |
 | 4. Redux/local behavior | Cart store, actions, selectors, and hooks implemented early | Product/cart/settings UI contracts |
-| 5. API/auth | Steps 1-7 for agreed scope; keyboard/focus deferred, storage failures/final acceptance pending | Redux and agreed session/role policies |
+| 5. API/auth | Steps 1-7 and active-cart storage follow-up; keyboard/focus and final acceptance pending | Redux and agreed session/role policies |
 | 6. Admin integration | Local limit persistence implemented; API/auth integration pending | Admin UI, products service/hook, settings/auth |
 | 7. Verification/polish | Incremental checks only; final pass pending | Relevant features implemented |
 
@@ -36,7 +36,7 @@ and guest dialog are implemented and browser-checked.
 User-keyed local carts and mutation owner checks are implemented and
 desktop/mobile checked. Saved-data filtering/validation and restored-user
 verification are implemented, including browser restart checks. Keyboard/focus
-work is deferred; storage failures remain Step 8.
+work is deferred; broader storage review remains Step 8.
 The revised scope uses no cart API requests or separate cart IDs.
 Catalogue loading/error/empty states remain pending. Confirm subsequent steps
 before implementation.
@@ -287,9 +287,8 @@ Steps 1-7 are delivered for the agreed scope. Read the [implemented steps](PHASE
   shared token-verification hooks own loading/errors/retry/cancel. Keep token-only
   saving and previous-session compatibility. Browser checks include logout after
   verification failure and new login beating late verification.
-- [x] Keep the startup token-verification hook private inside AuthProvider, with
-  its explicitly typed context beside it in `src/providers`; reserve `src/hooks`
-  for reusable custom hooks. This move does not change restoration behavior.
+- [x] Earlier follow-up kept the startup verification hook private inside
+  AuthProvider; the later provider consolidation below supersedes this layout.
 - [x] Login simplification: keep only loading/error and cancellation in `useLogin`,
   without store subscriptions. Let `signIn` commit the verified user after an
   abort check. Align token persistence with `AuthenticatedUser | null`; leave
@@ -320,18 +319,40 @@ Steps 1-7 are delivered for the agreed scope. Read the [implemented steps](PHASE
   dispatching user data. Move previous embedded tokens without trusting saved
   identity metadata. All 26 tests, lint/build, and browser lifecycle/Retry/admin/
   token-save-failure checks pass. Full storage failure handling remains Step 8.
-- [ ] Step 8: Handle storage failures.
+- [x] Active-cart storage follow-up (migration was removed later): Redux contains only the verified user and
+  their cart. Per-user localStorage keys retain carts across logout and refresh;
+  verified login/restoration updates both Redux values in one action. Middleware
+  checks ownership and rolls back failed cart writes. Startup migrates valid
+  previous carts/tokens before settings persistence starts, without overwriting
+  newer carts; errors are visible. Redux Persist saves only settings. Tests,
+  lint/build, and browser checks cover isolation, refresh, failed cart writes,
+  migration, and settings errors.
+- [x] Authentication provider follow-up: combine login, saved-token verification,
+  logout, shared status/errors, and cancellation in AuthProvider. Expose a typed
+  `useAuth` context; cancel login on leaving Account, reject duplicates, and keep
+  existing Redux/storage boundaries. Remove saved-token verification Retry.
+- [x] Rename token identity decoding to `getUserFromToken`; move verified user
+  lookup to `authApi.ts` as `getUserDetails`, preserving validation and cancellation.
+- [x] Remove the token-specific error class and helper; handle token storage
+  failures at each operation. Earlier tests and browser checks covered login,
+  restoration, logout, and the then-existing migration failures.
+- [x] Simplify settings persistence with Redux Persist's standard storage.
+  A failed settings read pauses saving and is logged; settings error messages
+  and Retry are removed. The later follow-up below removes cart migration.
+- [x] Remove legacy cart/token migration and its startup gate. Restore only the
+  saved product limit from old Redux Persist entries; keep current per-user carts.
+- [ ] Step 8: Review any remaining storage-failure and accessibility cases.
 - [ ] Step 9: Add focused tests and update the docs.
 
-Root persistence saves only approved fields. The saved token remains inactive
-until the user lookup succeeds. Invalid owner carts are discarded on restoration.
+Root persistence saves only settings. The saved token remains inactive until
+the user lookup succeeds. Invalid owner carts are discarded on restoration.
 Invalid saved limits automatically reset to 20 without a UI warning; storage exceptions remain Step 8.
 The revised plan uses one local cart per user ID, with no cart endpoint calls
 or separate cart ID. Authentication, user lookup, and products use the API.
-Steps 8-9 remain pending. The current cross-feature suite has 26 passing tests;
-lint/build and hook lifecycle/browser checks pass. Earlier desktop/mobile
+Broader Steps 8-9 remain pending. The full test suite currently has stale auth
+imports; the focused persistence tests pass. Earlier desktop/mobile
 startup/Retry/invalid-data/refresh/restart evidence remains recorded in Step 7.
-No old-cart-format migration is included.
+Previous embedded cart and token formats are no longer migrated.
 
 #### 5.1.2 Products, request states, and Admin-controlled API limits
 

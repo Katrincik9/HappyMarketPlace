@@ -116,7 +116,7 @@ Before coding, agree on the smallest clear handling for these cases:
 | Case | Required outcome |
 | --- | --- |
 | Malformed or unresolvable saved session | Sign out and explain why; never invent a user. |
-| User lookup fails during restoration | Show error/Retry/Sign in on Account; redirect failed protected visits there. |
+| User lookup fails during restoration | Show error and Sign in on Account; redirect failed protected visits there. Verification Retry is intentionally omitted. |
 | Saved cart is malformed | Report it and do not substitute another user's cart. |
 | Browser storage cannot be read | Explain the failure; do not overwrite unknown saved data as if restoration succeeded. |
 | Browser storage cannot be written | Say changes may not survive refresh. |

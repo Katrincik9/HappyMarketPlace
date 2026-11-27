@@ -1,13 +1,12 @@
-import { combineReducers, configureStore, type Middleware, type ThunkAction, type UnknownAction } from '@reduxjs/toolkit';
+import { combineReducers, configureStore, type ThunkAction, type UnknownAction } from '@reduxjs/toolkit';
 import { persistReducer, persistStore, type PersistConfig } from 'redux-persist';
 import storage from 'redux-persist/es/storage';
 import cartReducer from './cartSlice';
 import settingsReducer from './settingsSlice';
-import authReducer, { signOut } from './authSlice';
+import authReducer from './authSlice';
 import productsReducer from './productsSlice';
 import { accessMiddleware } from './accessMiddleware';
-import { createSessionPersistence, settingsTransform } from './persistence';
-import { removeToken } from '../services/tokenStorage';
+import { getSavedSettings, pauseOnSettingsReadFailure, settingsTransform } from './persistence';
 
 const rootReducer = combineReducers({
   auth: authReducer,
@@ -16,25 +15,19 @@ const rootReducer = combineReducers({
   products: productsReducer,
 });
 
-type AppState = ReturnType<typeof rootReducer>;
-
-export const sessionPersistence = createSessionPersistence();
-
-const clearSavedTokenOnLogout: Middleware<object, AppState> = () => next => action => {
-  if (signOut.match(action)) removeToken();
-  return next(action);
-};
+export type AppState = ReturnType<typeof rootReducer>;
 
 const persistConfig: PersistConfig<AppState> = {
   key: 'happy-marketplace',
   storage,
-  whitelist: ['cart', 'settings'],
-  transforms: [...sessionPersistence.transforms, settingsTransform],
+  whitelist: ['settings'],
+  transforms: [settingsTransform],
+  getStoredState: getSavedSettings,
 };
 
 export const store = configureStore({
   reducer: persistReducer<AppState>(persistConfig, rootReducer),
-  middleware: defaults => defaults().concat(clearSavedTokenOnLogout, accessMiddleware),
+  middleware: defaults => defaults().concat(pauseOnSettingsReadFailure, accessMiddleware),
 });
 
 export const persistor = persistStore(store);

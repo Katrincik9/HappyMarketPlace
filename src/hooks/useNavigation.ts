@@ -1,11 +1,11 @@
 import { useNavigate } from 'react-router';
 import { navigationItems } from '../constants/navigationItems';
 import { selectIsAdmin } from '../store/authSlice';
-import { useAuthVerification } from '../authentication/authVerificationContext';
+import { useAuth } from '../context/authContext';
 import { useAppSelector } from './useStore';
 
 export function useNavigation() {
-  const { reset } = useAuthVerification();
+  const { logout } = useAuth();
   const navigate = useNavigate();
 
   const authenticatedUser = useAppSelector(state => state.auth);
@@ -20,8 +20,7 @@ export function useNavigation() {
   });
 
   const onLogout = () => {
-    navigate('/products', { replace: true });
-    reset();
+    if (logout()) navigate('/products', { replace: true });
   };
 
   return { items, username: authenticatedUser?.username, onLogout };
