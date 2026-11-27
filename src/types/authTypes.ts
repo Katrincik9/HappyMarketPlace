@@ -1,6 +1,10 @@
-export type AppUser = {
+export type UserIdentity = {
   id: number;
   username: string;
+};
+
+export type AppUser = UserIdentity & {
+  fullName?: string;
 };
 
 export type LoginCredentials = {

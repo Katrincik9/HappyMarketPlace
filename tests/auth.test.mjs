@@ -12,7 +12,8 @@ import { readToken, saveToken, removeToken } from '../src/services/tokenStorage.
 import { CartStorageError, saveCart } from '../src/services/cartStorage.ts';
 import { mockTokenStorage } from './helpers/tokenStorage.mjs';
 
-const user = { id: 2, username: 'demo-user' };
+const user = { id: 2, username: 'demo-user', fullName: 'Demo User' };
+const apiUser = { id: 2, username: 'demo-user', name: { firstname: 'Demo', lastname: 'User' } };
 const token = `header.${Buffer.from(JSON.stringify({ sub: 2, user: user.username })).toString('base64url')}.signature`;
 const credentials = { username: ' demo-user ', password: 'synthetic-password' };
 
@@ -49,7 +50,7 @@ test('login stores only the mapped authenticated user after identity verificatio
   await lookupStarted;
   assert.equal(store.getState().auth, null);
   assert.deepEqual(actions, []);
-  finishLookup({ ...user, password: 'discarded-password', address: {} });
+  finishLookup({ ...apiUser, password: 'discarded-password', address: {} });
   const session = await pending;
   assert.deepEqual(session, user);
   assert.deepEqual(store.getState().auth, user);
@@ -74,7 +75,7 @@ test('failed login rejects to its caller without saving an error and can be requ
   let failure = new AxiosError('Private request details', 'ERR_NETWORK');
   const { store, actions } = setup(t, config => {
     if (failure) throw failure;
-    return config.url === '/auth/login' ? { token } : user;
+    return config.url === '/auth/login' ? { token } : apiUser;
   });
   await assert.rejects(store.dispatch(signIn(credentials)), actual => actual === failure);
   assert.equal(store.getState().auth, null);
@@ -89,15 +90,39 @@ test('invalid login responses and API identities cannot produce a verified sessi
   const { store } = setup(t, config => response(config));
   for (const respond of [
     () => ({ token: '' }),
-    config => config.url === '/auth/login' ? { token: 'malformed' } : user,
+    config => config.url === '/auth/login' ? { token: 'malformed' } : apiUser,
     config => config.url === '/auth/login' ? { token } : null,
-    config => config.url === '/auth/login' ? { token } : { ...user, id: 1 },
-    config => config.url === '/auth/login' ? { token } : { ...user, username: 'someone-else' },
+    config => config.url === '/auth/login' ? { token } : { ...apiUser, id: 1 },
+    config => config.url === '/auth/login' ? { token } : { ...apiUser, username: 'someone-else' },
   ]) {
     response = respond;
     await assert.rejects(store.dispatch(signIn(credentials)));
     assert.equal(store.getState().auth, null);
   }
+});
+
+test('login succeeds without complete API name fields and returns available profile data', async t => {
+  let apiResponse = { id: user.id, username: user.username };
+  const { store } = setup(t, config => config.url === '/auth/login' ? { token } : apiResponse);
+
+  assert.deepEqual(await store.dispatch(signIn(credentials)), {
+    id: user.id,
+    username: user.username,
+  });
+  store.dispatch(signOut());
+
+  apiResponse = { ...apiResponse, name: { firstname: 'Demo' } };
+  assert.deepEqual(await store.dispatch(signIn(credentials)), {
+    id: user.id,
+    username: user.username,
+  });
+  store.dispatch(signOut());
+
+  apiResponse = {
+    ...apiResponse,
+    name: { firstname: '  Demo ', lastname: ' User  ' },
+  };
+  assert.deepEqual(await store.dispatch(signIn(credentials)), user);
 });
 
 test('login cancellation reaches Axios and prevents the follow-up user lookup', async t => {
@@ -128,7 +153,7 @@ test('cancelling the user lookup cannot commit an authenticated user from a late
   await lookupStarted;
   assert.equal(requests[1].signal, controller.signal);
   controller.abort();
-  finishLookup(user);
+  finishLookup(apiUser);
   await assert.rejects(pending, isCancel);
   assert.equal(store.getState().auth, null);
   assert.equal(readToken(), null);
@@ -136,7 +161,7 @@ test('cancelling the user lookup cannot commit an authenticated user from a late
 });
 
 test('token verification requests only the mapped user and rejects malformed tokens before HTTP', async t => {
-  const { store, requests } = setup(t, () => ({ ...user, password: 'discarded' }));
+  const { store, requests } = setup(t, () => ({ ...apiUser, password: 'discarded' }));
   const controller = new AbortController();
   saveToken(token);
   assert.deepEqual(await store.dispatch(verifyToken(controller.signal)), user);
@@ -153,7 +178,7 @@ test('token verification requests only the mapped user and rejects malformed tok
 });
 
 test('token storage failures report errors without committing authenticated data', async t => {
-  const { store, actions } = setup(t, config => config.url === '/auth/login' ? { token } : user);
+  const { store, actions } = setup(t, config => config.url === '/auth/login' ? { token } : apiUser);
   t.mock.method(console, 'error', () => {});
   t.mock.method(localStorage, 'setItem', () => { throw new DOMException('Blocked', 'QuotaExceededError'); });
   assert.deepEqual(await store.dispatch(signIn(credentials)), {
@@ -191,7 +216,7 @@ test('a DOMException outside token storage is not treated as a token storage fai
 });
 
 test('unexpected errors from token operations propagate unchanged', async t => {
-  const { store } = setup(t, config => config.url === '/auth/login' ? { token } : user);
+  const { store } = setup(t, config => config.url === '/auth/login' ? { token } : apiUser);
   const failure = new TypeError('Unexpected error');
   t.mock.method(localStorage, 'setItem', () => { throw failure; });
   await assert.rejects(store.dispatch(signIn(credentials)), error => error === failure);
@@ -200,7 +225,7 @@ test('unexpected errors from token operations propagate unchanged', async t => {
 });
 
 test('login and restoration load the verified owner cart before committing auth and cart together', async t => {
-  const { store, actions } = setup(t, config => config.url === '/auth/login' ? { token } : user);
+  const { store, actions } = setup(t, config => config.url === '/auth/login' ? { token } : apiUser);
   const item = { id: 1, title: 'Saved', category: 'Example', image: 'image.png', price: 5, quantity: 2 };
   saveCart(user.id, [item]);
   await store.dispatch(signIn(credentials));
@@ -215,7 +240,7 @@ test('login and restoration load the verified owner cart before committing auth 
 });
 
 test('cart read failures do not commit login or remove an existing verification token', async t => {
-  const { store, actions } = setup(t, config => config.url === '/auth/login' ? { token } : user);
+  const { store, actions } = setup(t, config => config.url === '/auth/login' ? { token } : apiUser);
   t.mock.method(console, 'error', () => {});
   const getItem = localStorage.getItem;
   t.mock.method(localStorage, 'getItem', key => {
@@ -240,7 +265,7 @@ test('a late saved-session lookup cannot replace a newer authenticated user and 
   const newer = { id: 3, username: 'other' };
   const items = [{ id: 3, title: 'Other', category: 'Example', image: 'image.png', price: 1, quantity: 1 }];
   store.dispatch(setAuthenticatedUser({ user: newer, items }));
-  finish(user);
+  finish(apiUser);
   await pending;
   assert.deepEqual(store.getState().auth, newer);
   assert.deepEqual(store.getState().cart, { userId: 3, items });

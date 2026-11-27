@@ -344,6 +344,13 @@ Steps 1-7 are delivered for the agreed scope. Read the [implemented steps](PHASE
 - [x] Show logout failures in a dismissible header Snackbar without a retry
   button. Desktop and mobile checks cover dismissal, repeated failures, and
   successful logout while keeping the saved cart.
+- [x] Add an initial-based profile avatar and desktop profile menu with optional
+  API name, username, and Logout; show profile details in the mobile drawer.
+- [x] Move the desktop Admin link into the profile menu while keeping it in
+  the mobile drawer. Browser checks cover admin and non-admin visibility,
+  navigation, menu closure, and profile-divider spacing.
+- [x] Build the optional full name in the authentication service, capitalizing
+  each name's first letter; both profile layouts display the same value.
 - [ ] Step 8: Review any remaining storage-failure and accessibility cases.
 - [ ] Step 9: Add focused tests and update the docs.
 

@@ -23,5 +23,5 @@ export function useNavigation() {
     if (logout()) navigate('/products', { replace: true });
   };
 
-  return { items, username: authenticatedUser?.username, onLogout };
+  return { items, user: authenticatedUser, onLogout };
 }

@@ -57,6 +57,11 @@ The root [AGENTS.md](../AGENTS.md) contains project working instructions.
 
 - Accept a username and password using Fake Store API's login endpoint:
   `POST https://fakestoreapi.com/auth/login`.
+- Show a profile menu with the username and, when available, the user's first
+  and last name from the API, with each name's first letter capitalized.
+  Include Logout in the profile menu on desktop;
+  show the avatar, name, and username in the mobile navigation drawer. If the
+  API omits either name part, show the username without failing login.
 - Keep a signed-in session across refreshes by verifying the saved login before
   restoring the user's identity and cart.
 - Logout returns the app to its guest state without deleting the user's saved
@@ -67,6 +72,7 @@ The root [AGENTS.md](../AGENTS.md) contains project working instructions.
 
 - User ID 1 is the demo admin. Admin-only access must be restricted to this
   account.
+- Show the Admin link in the desktop profile menu and in the mobile drawer.
 - Provide a product-limit control for integers from 10 to 20.
 - Save the selected limit in the browser and request
   `/products?limit=<value>` using it.

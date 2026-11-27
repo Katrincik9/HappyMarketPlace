@@ -1,5 +1,5 @@
 import { isValidProductLimit } from '../../constants/productLimit.ts';
-import type { ApiProduct } from '../../types/apiTypes.ts';
+import type { ApiProduct } from './apiTypes.ts';
 import type { Product } from '../../types/productTypes.ts';
 import { isPositiveInteger, isObject, ResponseError } from '../validation.ts';
 import { apiClient } from './apiClient.ts';

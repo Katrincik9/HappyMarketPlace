@@ -1,8 +1,8 @@
 import { jwtDecode, InvalidTokenError } from 'jwt-decode';
-import type { AppUser } from '../types/authTypes.ts';
+import type { UserIdentity } from '../types/authTypes.ts';
 import { isPositiveInteger, isObject, ResponseError } from './validation.ts';
 
-export function getUserFromToken(token: string): AppUser {
+export function getUserFromToken(token: string): UserIdentity {
   try {
     const decodedPayload: unknown = jwtDecode(token);
 
